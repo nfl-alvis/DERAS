@@ -1,0 +1,50 @@
+import { expect, test } from "@playwright/test";
+
+test("landing cinematic renders locally with usable navigation and scroll camera", async ({ page }) => {
+  test.skip(test.info().project.name !== "desktop", "Desktop cinematic visual review");
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Sebelum air naik, selokan bercerita." })).toBeVisible();
+  await expect(page.locator(".landing-canvas canvas")).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByRole("link", { name: "Jelajahi radar" })).toHaveAttribute("href", "/dashboard");
+  await expect(page.getByRole("link", { name: "Lapor kondisi saluran" })).toHaveAttribute("href", "/app");
+  await expect(page.locator(".landing-hero > div")).toHaveCSS("opacity", "1", { timeout: 20_000 });
+  await page.screenshot({ path: "test-results/deras-landing-desktop.png", fullPage: false });
+
+  await page.getByRole("link", { name: "Bagaimana satu foto menjadi peringatan?" }).click();
+  await expect(page.getByRole("heading", { name: "Satu foto. Seluruh cerita." })).toBeInViewport();
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: "test-results/deras-landing-laporan.png", fullPage: false });
+
+  await page.evaluate(() => window.scrollTo({ top: window.innerHeight * 3, behavior: "instant" }));
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: "test-results/deras-landing-siaga.png", fullPage: false });
+  expect(errors).toEqual([]);
+});
+
+test("mobile landing preserves readable copy and 3D navigation", async ({ page }) => {
+  test.skip(test.info().project.name !== "mobile", "Mobile cinematic visual review");
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Sebelum air naik, selokan bercerita." })).toBeVisible();
+  await expect(page.locator(".landing-canvas canvas")).toBeVisible({ timeout: 45_000 });
+  await page.waitForTimeout(600);
+  await expect(page.getByRole("link", { name: "Lapor", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(page.locator(".landing-hero > div")).toHaveCSS("opacity", "1", { timeout: 20_000 });
+  await page.screenshot({ path: "test-results/deras-landing-mobile.png", fullPage: false });
+  await page.getByRole("link", { name: "Lapor kondisi saluran" }).click();
+  await expect(page).toHaveURL(/\/app$/);
+});
+
+test("reduced motion uses static scene without starting WebGL animation", async ({ page }) => {
+  test.skip(test.info().project.name !== "mobile", "Reduced-motion visual review");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Sebelum air naik, selokan bercerita." })).toBeVisible();
+  await expect(page.locator(".landing-static-city")).toBeVisible();
+  await expect(page.locator(".landing-canvas canvas")).toHaveCount(0);
+  await expect(page.locator(".landing-hero > div")).toHaveCSS("opacity", "1", { timeout: 20_000 });
+  await page.screenshot({ path: "test-results/deras-landing-reduced.png", fullPage: false });
+});

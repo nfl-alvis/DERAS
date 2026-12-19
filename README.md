@@ -144,7 +144,7 @@ public/
 └── seed/reports/            # ilustrasi demo + atribusi
 ```
 
-Dokumentasi teknis: [architecture.md](docs/architecture.md), [implementation-contract.md](docs/implementation-contract.md), dan [demo-script.md](docs/demo-script.md).
+Dokumentasi teknis: [architecture.md](docs/architecture.md), [implementation-contract.md](docs/implementation-contract.md), [landing-design.md](docs/landing-design.md), dan [demo-script.md](docs/demo-script.md).
 
 ## Validasi
 

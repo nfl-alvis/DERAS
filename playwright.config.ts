@@ -1,5 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const port = Number(process.env.PLAYWRIGHT_PORT || 3000);
+const baseURL = `http://127.0.0.1:${port}`;
+
 export default defineConfig({
   globalSetup: "./tests/e2e/global-setup.ts",
   testDir: "./tests/e2e",
@@ -11,7 +14,7 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: "list",
   use: {
-    baseURL: "http://127.0.0.1:3000",
+    baseURL,
     channel: process.env.PLAYWRIGHT_CHANNEL || "msedge",
     serviceWorkers: "block",
     trace: "retain-on-failure",
@@ -22,8 +25,8 @@ export default defineConfig({
     { name: "mobile", use: { ...devices["Pixel 7"] } },
   ],
   webServer: {
-    command: "npm run dev -- --hostname 127.0.0.1",
-    url: "http://127.0.0.1:3000",
+    command: `npm run dev -- --hostname 127.0.0.1 --port ${port}`,
+    url: baseURL,
     reuseExistingServer: false,
     env: { DERAS_DATA_DIR: ".data-e2e", GEMINI_API_KEY: "" },
     timeout: 180_000,
