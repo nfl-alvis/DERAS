@@ -1,5 +1,6 @@
 import { json, requireDemoKey, serverError } from "@/lib/api";
 import { getRepository } from "@/lib/repository";
+import { autoDeliverAfterMutation, captureTelegramAlertBaseline } from "@/lib/telegram";
 import type { SimulationRequest, SimulationResponse } from "@/types/deras";
 
 export const runtime = "nodejs";
@@ -18,8 +19,12 @@ export async function POST(request: Request): Promise<Response> {
       return json({ error: "Body harus berisi enabled boolean dan zoneIds berupa UUID opsional." }, 400);
     }
     const repository = getRepository();
+    const alertBaseline = await captureTelegramAlertBaseline(repository);
     const result = await repository.setSimulation(body.enabled, body.zoneIds);
     const snapshot = await repository.snapshot();
+    if (body.enabled) {
+      await autoDeliverAfterMutation(repository, alertBaseline, async () => snapshot.alerts);
+    }
     const response: SimulationResponse = {
       ok: true,
       snapshot,

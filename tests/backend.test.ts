@@ -11,6 +11,7 @@ import { selectNextThreeHourForecast } from "../src/lib/weather";
 import { LocalRepository } from "../src/lib/repository/local";
 import type { CreateReportInput } from "../src/lib/repository/types";
 import { createLocalMediaUrl, verifyLocalMediaSignature } from "../src/lib/local-media";
+import { autoDeliverNewSiagaAlerts } from "../src/lib/telegram";
 
 function report(overrides: Partial<Report> = {}): Report {
   return {
@@ -211,4 +212,99 @@ test("local repository: rejected tidak publik/tidak berisiko dan media memerluka
   const signed = createLocalMediaUrl(rejected.id, "a-secure-local-test-secret");
   const url = new URL(signed, "http://localhost");
   assert.equal(verifyLocalMediaSignature(rejected.id, url.searchParams.get("expires"), url.searchParams.get("signature"), "a-secure-local-test-secret"), true);
+});
+
+test("automatic Telegram: SIAGA simulasi baru terkirim berlabel, idempoten, dan reset tidak mengirim", async (t) => {
+  const directory = await temporaryDirectory(t);
+  const previousToken = process.env.TELEGRAM_BOT_TOKEN;
+  const previousChat = process.env.TELEGRAM_CHAT_ID;
+  process.env.TELEGRAM_BOT_TOKEN = "mock-bot-token";
+  process.env.TELEGRAM_CHAT_ID = "-100-malang-demo";
+  t.after(() => {
+    if (previousToken === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
+    else process.env.TELEGRAM_BOT_TOKEN = previousToken;
+    if (previousChat === undefined) delete process.env.TELEGRAM_CHAT_ID;
+    else process.env.TELEGRAM_CHAT_ID = previousChat;
+  });
+  const repository = new LocalRepository(directory);
+  const before = await repository.listAlerts();
+  const lowokwaru = (await repository.snapshot()).zones.find((item) => item.name === "Lowokwaru");
+  assert.ok(lowokwaru);
+  await repository.setSimulation(true, [lowokwaru.id]);
+  const after = (await repository.snapshot()).alerts;
+  const calls: Array<{ url: string; body: string }> = [];
+  const mockedFetch: typeof fetch = async (input, init) => {
+    calls.push({ url: String(input), body: String(init?.body) });
+    return Response.json({ ok: true });
+  };
+  const outcomes = await autoDeliverNewSiagaAlerts(repository, before, after, mockedFetch);
+  assert.deepEqual(outcomes, [{ status: "sent" }]);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /mock-bot-token/);
+  const payload = JSON.parse(calls[0].body) as { chat_id: string; text: string };
+  assert.equal(payload.chat_id, "-100-malang-demo");
+  assert.match(payload.text, /SIMULASI DEMO — BUKAN KEADAAN DARURAT AKTUAL/);
+  const duplicate = await autoDeliverNewSiagaAlerts(repository, before, after, mockedFetch);
+  assert.equal(duplicate[0].duplicate, true);
+  assert.equal(calls.length, 1);
+  const beforeReset = await repository.listAlerts();
+  await repository.setSimulation(false, [lowokwaru.id]);
+  const afterReset = (await repository.snapshot()).alerts;
+  assert.deepEqual(await autoDeliverNewSiagaAlerts(repository, beforeReset, afterReset, mockedFetch), []);
+  assert.equal(calls.length, 1);
+});
+
+test("automatic Telegram: konfigurasi kosong melewati pengiriman tanpa fetch atau delivery claim", async (t) => {
+  const directory = await temporaryDirectory(t);
+  const previousToken = process.env.TELEGRAM_BOT_TOKEN;
+  const previousChat = process.env.TELEGRAM_CHAT_ID;
+  delete process.env.TELEGRAM_BOT_TOKEN;
+  delete process.env.TELEGRAM_CHAT_ID;
+  t.after(() => {
+    if (previousToken !== undefined) process.env.TELEGRAM_BOT_TOKEN = previousToken;
+    if (previousChat !== undefined) process.env.TELEGRAM_CHAT_ID = previousChat;
+  });
+  const repository = new LocalRepository(directory);
+  let calls = 0;
+  const mockedFetch: typeof fetch = async () => {
+    calls += 1;
+    throw new Error("Tidak boleh ada network saat konfigurasi kosong");
+  };
+  const outcomes = await autoDeliverNewSiagaAlerts(repository, [], await repository.listAlerts(), mockedFetch);
+  assert.deepEqual(outcomes, []);
+  assert.equal(calls, 0);
+  const state = JSON.parse(await readFile(path.join(directory, "state.json"), "utf8")) as { deliveries: unknown[] };
+  assert.equal(state.deliveries.length, 0);
+});
+
+test("automatic Telegram: timeout tercatat failed tanpa melempar error ke respons utama", async (t) => {
+  const directory = await temporaryDirectory(t);
+  const previousToken = process.env.TELEGRAM_BOT_TOKEN;
+  const previousChat = process.env.TELEGRAM_CHAT_ID;
+  process.env.TELEGRAM_BOT_TOKEN = "mock-timeout-token";
+  process.env.TELEGRAM_CHAT_ID = "rt-rw-timeout";
+  t.after(() => {
+    if (previousToken === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
+    else process.env.TELEGRAM_BOT_TOKEN = previousToken;
+    if (previousChat === undefined) delete process.env.TELEGRAM_CHAT_ID;
+    else process.env.TELEGRAM_CHAT_ID = previousChat;
+  });
+  const repository = new LocalRepository(directory);
+  const alert = (await repository.listAlerts()).find((item) => item.severity === "siaga");
+  assert.ok(alert);
+  const mockedFetch: typeof fetch = async () => {
+    throw Object.assign(new Error("mock abort"), { name: "AbortError" });
+  };
+  await assert.doesNotReject(async () => {
+    const outcomes = await autoDeliverNewSiagaAlerts(repository, [], [alert], mockedFetch);
+    assert.deepEqual(outcomes, [{ status: "failed", error: "Batas waktu Telegram terlampaui." }]);
+  });
+  const state = JSON.parse(await readFile(path.join(directory, "state.json"), "utf8")) as {
+    deliveries: Array<{ alert_id: string; status: string; last_error: string | null; attempt_count: number }>;
+  };
+  assert.equal(state.deliveries.length, 1);
+  assert.equal(state.deliveries[0].alert_id, alert.id);
+  assert.equal(state.deliveries[0].status, "failed");
+  assert.equal(state.deliveries[0].last_error, "Batas waktu Telegram terlampaui.");
+  assert.equal(state.deliveries[0].attempt_count, 1);
 });
