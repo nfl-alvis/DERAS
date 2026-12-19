@@ -61,6 +61,12 @@ try {
 
   Write-Host 'DERAS database validation completed successfully.' -ForegroundColor Green
 }
+catch {
+  Write-Host 'DERAS database container diagnostics:' -ForegroundColor Yellow
+  & docker inspect $containerName --format '{{json .State}}' 2>$null
+  & cmd.exe /c "docker logs $containerName 2>&1"
+  throw
+}
 finally {
   & docker rm --force $containerName 2>$null | Out-Null
 }

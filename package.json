@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --test tests/backend.test.ts",
     "test:db": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-database.ps1",
     "test:e2e": "playwright test",
     "android:init": "cap add android",

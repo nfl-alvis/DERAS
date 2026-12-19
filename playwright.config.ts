@@ -11,6 +11,7 @@ export default defineConfig({
   reporter: "list",
   use: {
     baseURL: "http://127.0.0.1:3000",
+    channel: process.env.PLAYWRIGHT_CHANNEL || "msedge",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
