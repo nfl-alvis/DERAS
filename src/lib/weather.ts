@@ -1,0 +1,160 @@
+import type { WeatherReading } from "@/types/deras";
+import { parseAdm4 } from "@/lib/validation";
+
+const CACHE_MS = 15 * 60_000;
+const DEFAULT_BMKG_URL = "https://api.bmkg.go.id/publik/prakiraan-cuaca";
+const cache = new Map<string, WeatherReading>();
+
+export function rainScoreForCondition(condition: string): number {
+  const value = condition.toLocaleLowerCase("id-ID");
+  if (/petir|ekstrem|badai/.test(value)) return 5;
+  if (/sangat lebat|hujan lebat|lebat/.test(value)) return 4;
+  if (/sedang/.test(value)) return 3;
+  if (/hujan|gerimis/.test(value)) return 2;
+  return 1;
+}
+
+interface ForecastSlot {
+  utc_datetime?: string;
+  local_datetime?: string;
+  weather_desc?: string;
+  weather_desc_en?: string;
+  weather?: string | number;
+  t?: string | number;
+  hu?: string | number;
+}
+
+export interface SelectedForecast {
+  condition: string;
+  rain_score: number;
+  temperature_c?: number;
+  humidity_percent?: number;
+  valid_at: string;
+  slots: number;
+}
+
+function forecastDate(slot: ForecastSlot): Date | null {
+  const utc = slot.utc_datetime ? new Date(slot.utc_datetime) : null;
+  if (utc && !Number.isNaN(utc.getTime())) return utc;
+  if (!slot.local_datetime) return null;
+  const normalized = slot.local_datetime.includes("T")
+    ? slot.local_datetime
+    : slot.local_datetime.replace(" ", "T") + "+07:00";
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function flattenForecasts(payload: unknown): ForecastSlot[] {
+  const root = payload as { data?: unknown[] } | unknown[];
+  const rows = Array.isArray(root) ? root : Array.isArray(root?.data) ? root.data : [];
+  const result: ForecastSlot[] = [];
+  for (const row of rows) {
+    const cuaca = (row as { cuaca?: unknown })?.cuaca;
+    if (!Array.isArray(cuaca)) continue;
+    for (const day of cuaca) {
+      if (!Array.isArray(day)) continue;
+      for (const slot of day) {
+        if (slot && typeof slot === "object" && !Array.isArray(slot)) result.push(slot as ForecastSlot);
+      }
+    }
+  }
+  return result;
+}
+
+/** Select the worst condition among available forecasts from now through +3h. */
+export function selectNextThreeHourForecast(payload: unknown, now = new Date()): SelectedForecast | null {
+  const lowerBound = now.getTime() - 15 * 60_000;
+  const upperBound = now.getTime() + 3 * 60 * 60_000;
+  const candidates = flattenForecasts(payload)
+    .map((slot) => ({ slot, date: forecastDate(slot) }))
+    .filter((entry): entry is { slot: ForecastSlot; date: Date } => Boolean(entry.date))
+    .filter(({ date }) => date.getTime() >= lowerBound && date.getTime() <= upperBound)
+    .sort((a, b) => a.date.getTime() - b.date.getTime());
+  if (!candidates.length) return null;
+  let selected = candidates[0];
+  for (const candidate of candidates.slice(1)) {
+    const condition = String(candidate.slot.weather_desc || candidate.slot.weather_desc_en || candidate.slot.weather || "Cerah");
+    const selectedCondition = String(selected.slot.weather_desc || selected.slot.weather_desc_en || selected.slot.weather || "Cerah");
+    if (rainScoreForCondition(condition) > rainScoreForCondition(selectedCondition)) selected = candidate;
+  }
+  const condition = String(selected.slot.weather_desc || selected.slot.weather_desc_en || selected.slot.weather || "Cerah");
+  const warmest = candidates[0].slot;
+  const temperature = Number(warmest.t);
+  const humidity = Number(warmest.hu);
+  return {
+    condition,
+    rain_score: rainScoreForCondition(condition),
+    temperature_c: Number.isFinite(temperature) ? temperature : undefined,
+    humidity_percent: Number.isFinite(humidity) ? humidity : undefined,
+    valid_at: selected.date.toISOString(),
+    slots: candidates.length,
+  };
+}
+
+function fallbackReading(adm4: string, now = new Date()): WeatherReading {
+  const hash = [...adm4].reduce((sum, character) => sum + character.charCodeAt(0), 0);
+  const conditions = ["Berawan (Fallback)", "Hujan Ringan (Fallback)", "Berawan (Fallback)", "Hujan Sedang (Fallback)"];
+  const condition = conditions[(hash + Math.floor(now.getTime() / 3_600_000)) % conditions.length];
+  return {
+    adm4,
+    condition,
+    rain_score: rainScoreForCondition(condition),
+    temperature_c: condition.includes("Hujan") ? 24 : 27,
+    humidity_percent: condition.includes("Hujan") ? 88 : 76,
+    observed_at: now.toISOString(),
+    expires_at: new Date(now.getTime() + CACHE_MS).toISOString(),
+    source: "fallback",
+    forecast_hours: 3,
+  };
+}
+
+export async function getBmkgWeather(
+  adm4Input: string,
+  options: { force?: boolean; fetchImplementation?: typeof fetch; now?: Date } = {},
+): Promise<WeatherReading> {
+  const adm4 = parseAdm4(adm4Input) as string;
+  const now = options.now ?? new Date();
+  const cached = cache.get(adm4);
+  if (!options.force && cached && new Date(cached.expires_at).getTime() > now.getTime()) {
+    return { ...cached, source: "cache" };
+  }
+  const fetchImplementation = options.fetchImplementation ?? fetch;
+  const configuredTimeout = Number(process.env.BMKG_TIMEOUT_MS);
+  const timeoutMs = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 8_000;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const base = process.env.BMKG_WEATHER_BASE_URL || DEFAULT_BMKG_URL;
+    const url = new URL(base);
+    url.searchParams.set("adm4", adm4);
+    const response = await fetchImplementation(url, {
+      headers: { accept: "application/json", "user-agent": "DERAS-MVP/1.0" },
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`BMKG HTTP ${response.status}`);
+    const forecast = selectNextThreeHourForecast(await response.json(), now);
+    if (!forecast) throw new Error("Prakiraan BMKG 3 jam tidak tersedia.");
+    const reading: WeatherReading = {
+      adm4,
+      condition: forecast.condition,
+      rain_score: forecast.rain_score,
+      temperature_c: forecast.temperature_c,
+      humidity_percent: forecast.humidity_percent,
+      observed_at: now.toISOString(),
+      expires_at: new Date(now.getTime() + CACHE_MS).toISOString(),
+      source: "bmkg",
+      forecast_hours: 3,
+    };
+    cache.set(adm4, reading);
+    return reading;
+  } catch {
+    return fallbackReading(adm4, now);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export function clearWeatherCacheForTest(): void {
+  cache.clear();
+}
