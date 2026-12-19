@@ -12,5 +12,8 @@ export default defineConfig([
     "out/**",
     "public/sw.js",
     "next-env.d.ts",
+    "test-results/**",
+    "validation-screenshots/**",
+
   ]),
 ]);
