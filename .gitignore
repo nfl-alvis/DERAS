@@ -17,6 +17,7 @@ ios/App/Pods/
 ios/App/build/
 
 *.log
+*.tsbuildinfo
 .DS_Store
 Thumbs.db
 coverage/
