@@ -1,9 +1,9 @@
-import { json, serverDynamic, serverError, serverRuntime } from "@/lib/api";
+import { json, serverError } from "@/lib/api";
 import { InputValidationError, parseAdm4 } from "@/lib/validation";
 import { getBmkgWeather } from "@/lib/weather";
 
-export const runtime = serverRuntime;
-export const dynamic = serverDynamic;
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET(request: Request): Promise<Response> {
   try {

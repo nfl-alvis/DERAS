@@ -1,11 +1,11 @@
-import { json, serverDynamic, serverError, serverRuntime } from "@/lib/api";
+import { json, serverError } from "@/lib/api";
 import { getRepository } from "@/lib/repository";
 import { InputValidationError, validateReportForm } from "@/lib/validation";
 import { responseMessage, verifyReportImage } from "@/lib/verification";
 import type { ReportResponse } from "@/types/deras";
 
-export const runtime = serverRuntime;
-export const dynamic = serverDynamic;
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET(): Promise<Response> {
   try {
