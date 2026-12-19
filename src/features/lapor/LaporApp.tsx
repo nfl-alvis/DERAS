@@ -1,0 +1,208 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Bell, Camera, CloudSun, FileClock, Home, MapPin, Plus, Waves, WifiOff } from "lucide-react";
+import type { DashboardSnapshot, Report } from "@/types/deras";
+import { fetchOwnReports, fetchSnapshot } from "./api";
+import { HistoryView } from "./HistoryView";
+import { HomeView } from "./HomeView";
+import { ReportForm } from "./ReportForm";
+import { useGeolocation } from "./use-geolocation";
+import { usePwa } from "./use-pwa";
+
+type Tab = "beranda" | "lapor" | "riwayat";
+
+const OWN_REPORTS_KEY = "deras.own-report-ids.v1";
+
+const tabContent: Record<Tab, { eyebrow: string; title: string; description: string }> = {
+  beranda: { eyebrow: "PANTAU SEKITARMU", title: "Kenali risiko sebelum hujan.", description: "Informasi hiper-lokal untuk langkah yang lebih siap." },
+  lapor: { eyebrow: "LAPOR CEPAT", title: "Satu foto, perubahan nyata.", description: "Kirim kondisi drainase untuk diverifikasi AI." },
+  riwayat: { eyebrow: "JEJAK LAPORANMU", title: "Pantau tindak lanjut.", description: "Status laporan dari perangkat ini, langsung dari server." },
+};
+
+function readOwnIds() {
+  if (typeof window === "undefined") return [];
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(OWN_REPORTS_KEY) ?? "[]");
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function subscribeToOnlineStatus(onChange: () => void) {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+}
+
+function getOnlineStatus() {
+  return navigator.onLine;
+}
+
+function getServerOnlineStatus() {
+  return true;
+}
+
+export function LaporApp() {
+  const [tab, setTab] = useState<Tab>("beranda");
+  const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
+  const [snapshotLoading, setSnapshotLoading] = useState(true);
+  const [snapshotError, setSnapshotError] = useState<string | null>(null);
+  const online = useSyncExternalStore(subscribeToOnlineStatus, getOnlineStatus, getServerOnlineStatus);
+  const [ownIds, setOwnIds] = useState<string[]>(readOwnIds);
+  const [historyReports, setHistoryReports] = useState<Report[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const snapshotRequest = useRef(0);
+  const historyRequest = useRef(0);
+  const geolocation = useGeolocation();
+  const pwa = usePwa(snapshot?.alerts ?? null);
+
+  const refreshSnapshot = useCallback(async () => {
+    const requestId = ++snapshotRequest.current;
+    setSnapshotError(null);
+    setSnapshotLoading(true);
+    try {
+      const result = await fetchSnapshot();
+      if (snapshotRequest.current !== requestId) return;
+      const alerts = result.alerts.map((alert) => ({
+        ...alert,
+        zone_name: alert.zone_name ?? result.zones.find((zone) => zone.id === alert.zone_id)?.name,
+      }));
+      setSnapshot({ ...result, alerts });
+    } catch (error) {
+      if (snapshotRequest.current !== requestId) return;
+      setSnapshotError(error instanceof Error ? error.message : "Data risiko belum dapat dimuat.");
+    } finally {
+      if (snapshotRequest.current === requestId) setSnapshotLoading(false);
+    }
+  }, []);
+
+  const refreshHistory = useCallback(async () => {
+    const ids = readOwnIds();
+    if (ids.length === 0) {
+      setHistoryReports([]);
+      setHistoryError(null);
+      setHistoryLoading(false);
+      return;
+    }
+    const requestId = ++historyRequest.current;
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const reports = await fetchOwnReports();
+      if (historyRequest.current !== requestId) return;
+      const owned = reports.filter((report) => ids.includes(report.id));
+      owned.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      setHistoryReports(owned);
+    } catch (error) {
+      if (historyRequest.current !== requestId) return;
+      setHistoryError(error instanceof Error ? error.message : "Status laporan belum dapat dimuat.");
+      setHistoryReports([]);
+    } finally {
+      if (historyRequest.current === requestId) setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onOnline = () => void refreshSnapshot();
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [refreshSnapshot]);
+
+  useEffect(() => {
+    const initialRequest = window.setTimeout(() => void refreshSnapshot(), 0);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible" && navigator.onLine) void refreshSnapshot();
+    }, 30_000);
+    return () => {
+      window.clearTimeout(initialRequest);
+      window.clearInterval(interval);
+    };
+  }, [refreshSnapshot]);
+
+  const selectTab = (nextTab: Tab) => {
+    setTab(nextTab);
+    if (nextTab === "lapor") {
+      if (geolocation.status === "idle" || geolocation.status === "error") geolocation.requestLocation();
+    } else if (nextTab === "riwayat") {
+      void refreshHistory();
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const saveReportId = (id: string) => {
+    setOwnIds((current) => {
+      const next = [id, ...current.filter((savedId) => savedId !== id)].slice(0, 100);
+      try {
+        localStorage.setItem(OWN_REPORTS_KEY, JSON.stringify(next));
+      } catch {
+        // Hasil pengiriman tetap tampil; penyimpanan dapat dibatasi mode privat.
+      }
+      return next;
+    });
+  };
+
+  const openNotifications = () => {
+    setTab("beranda");
+    window.setTimeout(() => document.getElementById("notification-heading")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+  };
+
+  const currentContent = tabContent[tab];
+  return (
+    <div className="lapor-shell">
+      <header className={`lapor-header lapor-header-${tab}`}>
+        <div className="lapor-topbar">
+          <button className="lapor-brand" type="button" onClick={() => selectTab("beranda")} aria-label="DERAS Lapor, kembali ke Beranda">
+            <span className="lapor-brand-mark"><Waves size={25} strokeWidth={2.4} /></span>
+            <span><strong>DERAS</strong><small>LAPOR</small></span>
+          </button>
+          <div className="lapor-header-actions">
+            <span className="lapor-malang-label"><MapPin size={15} /> Malang</span>
+            <button className="lapor-bell-button" type="button" onClick={openNotifications} aria-label="Pengaturan notifikasi"><Bell size={20} /></button>
+          </div>
+        </div>
+        <div className="lapor-header-copy">
+          <p>{currentContent.eyebrow}</p>
+          <h1>{currentContent.title}</h1>
+          <span>{currentContent.description}</span>
+        </div>
+        <CloudSun className="lapor-header-weather" size={112} strokeWidth={1} aria-hidden="true" />
+      </header>
+
+      {!online ? <div className="lapor-offline-banner" role="status"><WifiOff size={18} /><span><strong>Kamu offline.</strong> Data tidak diperbarui dan unggah laporan membutuhkan internet.</span></div> : null}
+
+      <main className={`lapor-content lapor-content-${tab}`} id="konten-lapor">
+        <section id="view-beranda" aria-label="Beranda" hidden={tab !== "beranda"}>
+          {tab === "beranda" ? (
+            <HomeView snapshot={snapshot} loading={snapshotLoading} error={snapshotError} onRefresh={() => void refreshSnapshot()} geolocation={geolocation} pwa={pwa} onReport={() => selectTab("lapor")} />
+          ) : null}
+        </section>
+        <section id="view-lapor" aria-label="Buat laporan" hidden={tab !== "lapor"}>
+          <ReportForm geolocation={geolocation} onSaved={saveReportId} onHistory={() => selectTab("riwayat")} />
+        </section>
+        <section id="view-riwayat" aria-label="Riwayat laporan" hidden={tab !== "riwayat"}>
+          {tab === "riwayat" ? (
+            <HistoryView reports={historyReports} storedCount={ownIds.length} loading={historyLoading} error={historyError} online={online} onRefresh={() => void refreshHistory()} onReport={() => selectTab("lapor")} />
+          ) : null}
+        </section>
+      </main>
+
+      <nav className="lapor-bottom-nav" aria-label="Navigasi utama DERAS Lapor">
+        <button type="button" className={tab === "beranda" ? "lapor-nav-active" : ""} onClick={() => selectTab("beranda")} aria-current={tab === "beranda" ? "page" : undefined} aria-controls="view-beranda">
+          <Home size={22} strokeWidth={tab === "beranda" ? 2.5 : 2} /><span>Beranda</span>
+        </button>
+        <button type="button" className={tab === "lapor" ? "lapor-nav-active lapor-nav-report" : "lapor-nav-report"} onClick={() => selectTab("lapor")} aria-current={tab === "lapor" ? "page" : undefined} aria-controls="view-lapor">
+          <span className="lapor-nav-camera">{tab === "lapor" ? <Camera size={23} /> : <Plus size={25} />}</span><span>Lapor</span>
+        </button>
+        <button type="button" className={tab === "riwayat" ? "lapor-nav-active" : ""} onClick={() => selectTab("riwayat")} aria-current={tab === "riwayat" ? "page" : undefined} aria-controls="view-riwayat">
+          <span className="lapor-history-icon"><FileClock size={22} strokeWidth={tab === "riwayat" ? 2.5 : 2} />{historyReports.length > 0 ? <i aria-label={`${historyReports.length} laporan`}>{Math.min(historyReports.length, 9)}</i> : null}</span><span>Riwayat</span>
+        </button>
+      </nav>
+    </div>
+  );
+}

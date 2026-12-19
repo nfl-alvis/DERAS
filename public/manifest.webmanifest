@@ -1,0 +1,29 @@
+{
+  "id": "/app",
+  "name": "DERAS Lapor — Radar Drainase Warga",
+  "short_name": "DERAS Lapor",
+  "description": "Laporkan drainase tersumbat dan genangan dengan kamera, GPS, serta verifikasi AI.",
+  "lang": "id-ID",
+  "dir": "ltr",
+  "start_url": "/app",
+  "scope": "/app",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f5f8f7",
+  "theme_color": "#0b514c",
+  "categories": ["utilities", "weather", "social"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Buka DERAS Lapor",
+      "short_name": "DERAS",
+      "description": "Pantau risiko dan buat laporan drainase.",
+      "url": "/app",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}
