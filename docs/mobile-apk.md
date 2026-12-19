@@ -44,17 +44,17 @@ Prasyarat yang benar-benar harus tersedia:
 - JDK versi yang disyaratkan versi Capacitor, Android Studio, Android SDK, dan Gradle;
 - environment Android/SDK yang valid (`ANDROID_HOME` atau konfigurasi Android Studio).
 
-Jika paket Capacitor belum terpasang, instal pada versi mayor proyek terlebih dahulu sesuai kebijakan dependensi integrator. Kemudian:
+Jika paket Capacitor belum terpasang, instal versi **7.6.11** untuk core, CLI, dan Android agar konsisten dengan runtime Node 20 proyek. Kemudian:
 
 ```powershell
 $env:CAPACITOR_SERVER_URL = "http://10.0.2.2:3000/app"
 npm run dev
-npx cap add android
-npx cap sync android
-npx cap open android
+npm run android:init
+npm run android:sync
+npm run android:open
 ```
 
-`next build` tidak menghasilkan folder `out` secara otomatis pada konfigurasi ini. Karena Capacitor memakai `server.url`, bundle web remote adalah sumber aplikasi; `webDir: "out"` hanya direktori fallback konfigurasi. Capacitor yang divalidasi dalam pengembangan tetap meminta direktori tersebut saat sync: sediakan `out/index.html` statis minimal yang menjelaskan kebutuhan Next server sebelum `npx cap sync android`. **Jangan mengaktifkan `output: "export"` untuk seluruh Next app**, karena API routes wajib berjalan di server.
+`next build` tidak menghasilkan folder `out` secara otomatis pada konfigurasi ini. Karena Capacitor memakai `server.url`, bundle web remote adalah sumber aplikasi; `webDir: "out"` hanya direktori fallback konfigurasi. Capacitor yang divalidasi dalam pengembangan tetap meminta direktori tersebut saat sync: Script `android:init`/`android:sync` menjalankan `scripts/prepare-capacitor.mjs` untuk menyediakan `out/index.html` statis minimal dan mengarahkannya ke Next server. **Jangan mengaktifkan `output: "export"` untuk seluruh Next app**, karena API routes wajib berjalan di server.
 
 ### Izin Android
 
@@ -74,7 +74,7 @@ Notifikasi Android 13+ memerlukan izin runtime `POST_NOTIFICATIONS` bila dukunga
 
 Setelah proyek `android/` tersedia dan server dapat diakses:
 
-1. Buka `npx cap open android`.
+1. Buka `npm run android:open`.
 2. Tunggu Gradle sync selesai.
 3. Pilih **Build > Build Bundle(s) / APK(s) > Build APK(s)** untuk APK debug/pengujian.
 4. Untuk distribusi, gunakan signing release dan AAB sesuai kebijakan Play Store.

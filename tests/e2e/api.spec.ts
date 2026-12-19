@@ -9,6 +9,7 @@ const LOWOKWARU = {
 };
 
 test("local API: report → signed media → simulation → alert → reset", async ({ request }) => {
+  test.skip(test.info().project.name !== "desktop", "Contract flow runs once against isolated server state");
   const reportResponse = await request.post("/api/reports", {
     multipart: {
       image: {
@@ -18,7 +19,7 @@ test("local API: report → signed media → simulation → alert → reset", as
       },
       lat: String(LOWOKWARU.lat),
       lng: String(LOWOKWARU.lng),
-      description: "Selokan tersumbat sampah plastik dan sedimen parah sehingga aliran tertahan.",
+      description: "Selokan tersumbat sampah plastik dengan sedimen sedang sehingga aliran tertahan.",
       reporter_name: "Pengujian E2E DERAS",
     },
   });
@@ -61,6 +62,7 @@ test("local API: report → signed media → simulation → alert → reset", as
 });
 
 test("local API: invalid upload is rejected without creating a public report", async ({ request }) => {
+  test.skip(test.info().project.name !== "desktop", "Validation flow runs once against isolated server state");
   const response = await request.post("/api/reports", {
     multipart: {
       image: {

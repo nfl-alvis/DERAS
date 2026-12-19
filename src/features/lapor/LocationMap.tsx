@@ -5,6 +5,7 @@ import L from "leaflet";
 import { Circle, MapContainer, Marker, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import type { Coordinates } from "./use-geolocation";
 import { DEFAULT_CENTER } from "./format";
+import { isValidCoordinates } from "./use-geolocation";
 import "leaflet/dist/leaflet.css";
 
 type LocationMapProps = {
@@ -31,8 +32,11 @@ function MapClickHandler({ onChange }: Pick<LocationMapProps, "onChange">) {
 
 export default function LocationMap({ coordinates, onChange }: LocationMapProps) {
   const position = useMemo<[number, number]>(
-    () => [coordinates?.lat ?? DEFAULT_CENTER.lat, coordinates?.lng ?? DEFAULT_CENTER.lng],
-    [coordinates?.lat, coordinates?.lng],
+    () => [
+      coordinates && isValidCoordinates(coordinates) ? coordinates.lat : DEFAULT_CENTER.lat,
+      coordinates && isValidCoordinates(coordinates) ? coordinates.lng : DEFAULT_CENTER.lng,
+    ],
+    [coordinates],
   );
   const pinIcon = useMemo(
     () =>
@@ -47,14 +51,14 @@ export default function LocationMap({ coordinates, onChange }: LocationMapProps)
 
   return (
     <div className="lapor-map" role="region" aria-label="Peta pemilihan titik laporan">
-      <MapContainer center={position} zoom={coordinates ? 17 : 13} scrollWheelZoom={false} className="lapor-map-canvas">
+      <MapContainer center={position} zoom={isValidCoordinates(coordinates) ? 17 : 13} scrollWheelZoom={false} className="lapor-map-canvas">
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           maxZoom={19}
         />
         <MapClickHandler onChange={onChange} />
-        {coordinates ? (
+        {coordinates && isValidCoordinates(coordinates) ? (
           <>
             <PositionController position={position} />
             <Marker

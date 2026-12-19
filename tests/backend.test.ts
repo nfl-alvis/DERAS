@@ -12,6 +12,7 @@ import { LocalRepository } from "../src/lib/repository/local";
 import type { CreateReportInput } from "../src/lib/repository/types";
 import { createLocalMediaUrl, verifyLocalMediaSignature } from "../src/lib/local-media";
 import { autoDeliverNewSiagaAlerts } from "../src/lib/telegram";
+import { isValidCoordinates } from "../src/features/lapor/use-geolocation";
 
 function report(overrides: Partial<Report> = {}): Report {
   return {
@@ -275,6 +276,28 @@ test("automatic Telegram: konfigurasi kosong melewati pengiriman tanpa fetch ata
   assert.equal(calls, 0);
   const state = JSON.parse(await readFile(path.join(directory, "state.json"), "utf8")) as { deliveries: unknown[] };
   assert.equal(state.deliveries.length, 0);
+});
+
+test("geolocation: non-finite GPS values are rejected before reaching Leaflet", () => {
+  assert.equal(isValidCoordinates({ lat: NaN, lng: 112.61 }), false);
+  assert.equal(isValidCoordinates({ lat: -7.95, lng: Infinity }), false);
+  assert.equal(isValidCoordinates({ lat: -7.95, lng: 181 }), false);
+  assert.equal(isValidCoordinates(null), false);
+  assert.equal(isValidCoordinates({ lat: -7.95, lng: 112.61 }), true);
+  assert.equal(isValidCoordinates({ lat: 0, lng: 0 }), true);
+});
+
+test("local repository: repeated concurrent lock churn preserves all reads", async (t) => {
+  const directory = await temporaryDirectory(t);
+  const repositories = Array.from({ length: 4 }, () => new LocalRepository(directory));
+  const snapshots = await Promise.all(
+    Array.from({ length: 24 }, (_, index) => repositories[index % repositories.length].snapshot()),
+  );
+  assert.equal(snapshots.length, 24);
+  for (const snapshot of snapshots) {
+    assert.equal(snapshot.zones.length, 6);
+    assert.equal(snapshot.mode, "local");
+  }
 });
 
 test("automatic Telegram: timeout tercatat failed tanpa melempar error ke respons utama", async (t) => {

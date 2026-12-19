@@ -3,14 +3,14 @@ import { expect, test } from "@playwright/test";
 
 test.beforeAll(() => mkdirSync("test-results", { recursive: true }));
 
-test("desktop Radar loads live map and executes extreme-rain simulation", async ({ page, isMobile }) => {
-  test.skip(!isMobile, "Desktop-only visual flow");
+test("desktop Radar loads live map and executes extreme-rain simulation", async ({ page }) => {
+  test.skip(test.info().project.name !== "desktop", "Desktop-only visual flow");
   const scriptErrors: string[] = [];
   page.on("pageerror", (error) => scriptErrors.push(error.message));
 
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Peta Risiko Hiper-Lokal" })).toBeVisible();
-  await expect(page.getByText("Kota Malang, Jawa Timur")).toBeVisible();
+  await expect(page.getByText("Dinoyo", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Polling 4 detik")).toBeVisible();
   await expect(page.locator(".leaflet-container")).toBeVisible();
   await page.screenshot({ path: "test-results/deras-radar-desktop.png", fullPage: true });
@@ -25,12 +25,21 @@ test("desktop Radar loads live map and executes extreme-rain simulation", async 
   expect(scriptErrors).toEqual([]);
 });
 
-test("mobile Lapor submits camera/GPS report and shows verification history", async ({ page, context, isMobile }) => {
-  test.skip(!isMobile, "Mobile-only visual flow");
+test("mobile Lapor submits camera/GPS report and shows verification history", async ({ page }) => {
+  test.skip(test.info().project.name !== "mobile", "Mobile-only visual flow");
   const scriptErrors: string[] = [];
   page.on("pageerror", (error) => scriptErrors.push(error.message));
-  await context.grantPermissions(["geolocation"], { origin: "http://127.0.0.1:3000" });
-  await context.setGeolocation({ latitude: -7.9534, longitude: 112.615, accuracy: 12 });
+  await page.addInitScript(() => {
+    const position = { coords: { latitude: -7.9534, longitude: 112.615, accuracy: 12 }, timestamp: Date.now() };
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: {
+        getCurrentPosition(success: PositionCallback) {
+          queueMicrotask(() => success(position as GeolocationPosition));
+        },
+      },
+    });
+  });
 
   await page.goto("/app");
   await expect(page.getByRole("heading", { name: "Kenali risiko sebelum hujan." })).toBeVisible();
@@ -51,5 +60,28 @@ test("mobile Lapor submits camera/GPS report and shows verification history", as
   await page.getByRole("button", { name: /Lihat riwayat/ }).click();
   await expect(page.getByText("Selokan tersumbat sampah plastik dan sedimen parah pada pengujian UI mobile.")).toBeVisible();
   await page.screenshot({ path: "test-results/deras-lapor-riwayat.png", fullPage: true });
+  expect(scriptErrors).toEqual([]);
+});
+
+test("invalid GPS falls back to a safe manual pin without crashing Leaflet", async ({ page }) => {
+  test.skip(test.info().project.name !== "mobile", "Mobile manual fallback flow");
+  const scriptErrors: string[] = [];
+  page.on("pageerror", (error) => scriptErrors.push(error.message));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: {
+        getCurrentPosition(success: PositionCallback) {
+          queueMicrotask(() => success({ coords: { latitude: NaN, longitude: NaN, accuracy: 12 }, timestamp: Date.now() } as GeolocationPosition));
+        },
+      },
+    });
+  });
+
+  await page.goto("/app");
+  await page.getByRole("button", { name: /Lapor saluran atau genangan/ }).click();
+  await expect(page.getByText("Koordinat GPS tidak valid. Ketuk peta untuk memilih titik laporan secara manual.")).toBeVisible();
+  await page.locator(".leaflet-container").click({ position: { x: 160, y: 100 } });
+  await expect(page.getByText("Titik dipilih manual")).toBeVisible();
   expect(scriptErrors).toEqual([]);
 });

@@ -1,115 +1,170 @@
-# DERAS
+# DERAS — Deteksi Risiko Air & Saluran
 
-**Deteksi Risiko Air & Saluran** — radar drainase dan peringatan dini banjir hiper-lokal berbasis laporan warga, cuaca BMKG, dan verifikasi AI.
+**Radar drainase dan peringatan dini banjir hiper-lokal berbasis laporan warga, prakiraan BMKG, dan verifikasi AI.**
 
-## Status implementasi
+DERAS memiliki satu backend dan dua antarmuka dalam satu Next.js App Router:
 
-**Langkah 1 selesai secara kode:** arsitektur, struktur proyek, skema Supabase/PostgreSQL, dan seed demo Kota Malang. UI Next.js dan integrasi Gemini/BMKG belum dibuat pada tahap ini.
+- **DERAS Radar (`/dashboard`)** — dark-slate command center untuk relawan/RT/RW: peta risiko, foto laporan terverifikasi, prioritas pembersihan, alert center, dan kontrol simulasi.
+- **DERAS Lapor (`/app`)** — light mobile-first PWA untuk warga: kamera/galeri, auto-GPS atau pin manual, verifikasi laporan, risiko terdekat, riwayat perangkat, dan notifikasi.
 
-Dokumentasi keputusan teknis ada di [docs/architecture.md](docs/architecture.md).
+## Menjalankan tanpa API key
 
-## Prinsip produk
-
-- **Satu kode, dua peran:** `/dashboard` untuk DERAS Radar dan `/app` untuk DERAS Lapor.
-- **Satu sumber kebenaran:** Supabase Postgres, Storage, dan Realtime.
-- **Risiko transparan:** skor hujan 1–5 + bobot laporan terverifikasi dalam radius geografis 1 km.
-- **Demo tanpa memalsukan observasi:** simulasi memakai nilai hujan efektif 5, tetapi nilai BMKG asli tetap tersimpan dan dapat dipulihkan.
-- **Server sebagai trust boundary:** service role Supabase dan API key Gemini/Telegram tidak pernah dikirim ke browser.
-
-## Struktur folder
-
-```text
-DERAS/
-├── docs/
-│   └── architecture.md              # Arsitektur, alur data, keamanan, kontrak inti
-├── public/
-│   └── seed/reports/                # Aset visual lokal khusus data demo
-├── scripts/
-│   └── test-database.ps1            # Integrasi SQL dengan PostGIS sekali pakai
-├── src/
-│   ├── app/
-│   │   ├── dashboard/               # Langkah DERAS Radar (berikutnya)
-│   │   ├── app/                     # Langkah DERAS Lapor PWA (berikutnya)
-│   │   └── api/
-│   │       ├── reports/             # Upload, verifikasi Gemini, riwayat
-│   │       ├── weather/bmkg/        # Cache + fallback cuaca adm4
-│   │       ├── simulation/          # Kontrol demo, hanya server
-│   │       └── alerts/              # Alert center dan delivery
-│   ├── components/                  # Komponen UI lintas fitur
-│   ├── features/
-│   │   ├── reports/components/      # Kamera/GPS, kartu AI, detail laporan
-│   │   ├── risk/components/         # Peta, badge skor, prioritas zona
-│   │   ├── weather/components/      # Panel BMKG dan status cache
-│   │   └── alerts/components/       # Banner SIAGA dan pusat notifikasi
-│   ├── lib/server/                  # Supabase admin, Gemini, BMKG, Telegram
-│   └── types/                       # Kontrak API dan tipe database generated
-├── supabase/
-│   ├── migrations/                  # Skema, RLS, fungsi risiko, Realtime
-│   ├── tests/                       # Bootstrap test dan assertion SQL
-│   └── seed.sql                     # Seed realistis Kota Malang
-├── .env.example
-└── README.md
-```
-
-Folder `src/app/*` adalah struktur tujuan; file aplikasi Next.js dibuat pada langkah implementasi berikutnya.
-
-## Model data utama
-
-| Tabel/view | Peran |
-| --- | --- |
-| `zones` | Kelurahan, kode `adm4`, koordinat, cuaca, bobot, skor, status, simulasi |
-| `reports` | Foto, lokasi PostGIS, hasil AI, status penanganan, penanda demo |
-| `alerts` | Alert hanya saat transisi baru menuju SIAGA |
-| `zone_status_history` | Audit perubahan status beserta komponen skornya |
-| `alert_deliveries` | Status delivery in-app/Telegram dan idempotensi target |
-| `zone_snapshots` | Read model peta yang memisahkan cuaca observasi dan simulasi |
-
-### Rumus risiko
-
-```text
-skor = skor_hujan_efektif (1–5) + total_bobot_laporan (radius 1 km)
-
-ringan                    = +1
-sedang                    = +2
-parah                     = +3
-genangan aktif apa pun    = +3
-```
-
-Hanya laporan `verified` dengan status `aktif` atau `ditangani` yang dihitung. Laporan selesai/ditolak/menunggu verifikasi tidak memengaruhi skor.
-
-| Skor | Status | Warna |
-| --- | --- | --- |
-| 1–3 | AMAN | `#10B981` |
-| 4–5 | WASPADA | `#F59E0B` |
-| ≥ 6 | SIAGA | `#EF4444` |
-
-## Menjalankan skema
-
-Dengan Supabase CLI setelah proyek Next.js dimulai:
+Prasyarat: **Node 20** dan npm.
 
 ```powershell
-supabase link --project-ref <project-ref>
-supabase db push
-# Jalankan supabase/seed.sql melalui SQL Editor pada database development/demo.
+npm install
+Copy-Item .env.example .env.local
+npm run dev
 ```
 
-Seed menggunakan UUID deterministik dan `ON CONFLICT DO NOTHING`, tetapi alur yang disarankan adalah database demo baru. Seluruh laporan seed memiliki `is_demo=true`, `weather_source='seed_demo'`, dan `ai_model='seed-demo'`; data tersebut bukan laporan kejadian nyata atau hasil panggilan Gemini.
+Buka:
 
-## Validasi database
+- `http://localhost:3000/dashboard`
+- `http://localhost:3000/app`
 
-Prasyarat: Docker Desktop dan PowerShell.
+Tanpa kredensial, server menggunakan repository JSON lokal di `.data/` dengan enam zona demo Kota Malang. Perubahan laporan/simulasi tetap persisten dan tampil pada antarmuka lain melalui polling singkat.
+
+> **Transparansi fallback:** `local-fallback` melakukan penapisan berdasarkan deskripsi, **bukan analisis visual AI**. Ringkasan dan confidence fallback diberi label agar tidak disalahartikan sebagai hasil Gemini. Cuaca fallback juga dibedakan dari observasi BMKG langsung.
+
+Untuk mengembalikan data awal, hentikan server lalu hapus `.data/`. Repository akan membuat seed lokal kembali pada permintaan berikutnya.
+
+## Fitur MVP
+
+- Peta Leaflet real-time dengan zona AMAN/WASPADA/SIAGA dan marker laporan.
+- Form multipart server-side: signature JPEG/PNG/WebP, ukuran maksimum 5 MB, rentang koordinat Indonesia, dan deskripsi.
+- Gemini multimodal dengan strict JSON response schema dan validasi ulang output.
+- Private Supabase Storage/signed URL atau media lokal bertanda tangan.
+- BMKG adm4, prakiraan hingga tiga jam, cache 15 menit, timeout, dan fallback berlabel.
+- Skor geografis radius 1 km; `zone_id` tidak menentukan bobot geografis.
+- Alert hanya saat transisi baru menuju SIAGA; browser notifications dan label simulasi.
+- Simulasi hujan ekstrem/reset yang mempertahankan observasi asli.
+- Delivery Telegram opsional, idempoten, dengan status `sent`, `skipped`, atau `failed`.
+- Repository JSON lokal dengan atomic write dan inter-process lock.
+- PWA offline-safe: tidak mengklaim antrean upload/offline; riwayat laporan disimpan sebagai ID lokal.
+- Konfigurasi Capacitor untuk membungkus URL Next server sebagai shell Android.
+
+## Skor risiko
+
+```text
+skor = skor_hujan_efektif (1–5) + total bobot laporan (radius 1 km)
+
+ringan                 +1
+sedang                 +2
+parah/genangan aktif   +3
+
+AMAN       1–3     #10B981
+WASPADA    4–5     #F59E0B
+SIAGA      ≥6      #EF4444
+```
+
+Hanya laporan `verified` berstatus `aktif` atau `ditangani` yang dihitung. Simulasi mengganti skor hujan **efektif** menjadi 5, bukan menimpa observasi aslinya.
+
+## Konfigurasi layanan asli
+
+Salin `.env.example` ke `.env.local` dan isi hanya layanan yang digunakan.
+
+### Supabase
+
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=https://<project>.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
+SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
+```
+
+Jalankan [migrasi](supabase/migrations/202612190001_initial_schema.sql) melalui Supabase CLI/SQL Editor, kemudian [seed Malang](supabase/seed.sql) pada database demo. Seed berisi data fiktif berlabel, bukan kejadian aktual.
+
+Skema mencakup PostGIS, RLS, Storage privat, Realtime, histori status, alert, dan delivery idempoten. Browser hanya memiliki read grants yang diizinkan; semua mutasi dilakukan server.
+
+### Gemini
+
+```dotenv
+GEMINI_API_KEY=<server-only-key>
+GEMINI_MODEL=gemini-2.5-flash
+```
+
+Gemini/API timeout jatuh ke fallback berlabel. Jangan menaruh service-role/Gemini/Telegram key pada variabel `NEXT_PUBLIC_`.
+
+### BMKG
+
+```dotenv
+BMKG_WEATHER_BASE_URL=https://api.bmkg.go.id/publik/prakiraan-cuaca
+BMKG_CACHE_MINUTES=15
+BMKG_TIMEOUT_MS=8000
+```
+
+`GET /api/weather/bmkg?adm4=35.73.05.1011` membaca prakiraan kelurahan; `POST /api/weather/refresh` memperbarui snapshot zona terkait.
+
+### Simulasi dan Telegram
+
+`DEMO_SIMULATION_KEY` opsional. Jika diisi, request simulasi wajib mengirim header `x-demo-key` yang sama. Jangan membiarkan kontrol demo tanpa autentikasi pada deployment produksi.
+
+```dotenv
+TELEGRAM_BOT_TOKEN=<bot-token>
+TELEGRAM_CHAT_ID=<chat-id>
+```
+
+Tanpa token/chat, Telegram dikembalikan sebagai `skipped`; API utama dan demo tetap berhasil. Alert simulasi selalu diberi label **[SIMULASI]**. Saat alert SIAGA baru terbentuk dari laporan atau simulasi, server otomatis mencoba delivery ke Telegram; retry/transisi duplikat tidak mengirim ulang pesan. Endpoint manual tersedia untuk retry yang diaudit.
+
+## PWA dan Android
+
+Panduan lengkap ada di [docs/mobile-apk.md](docs/mobile-apk.md).
+
+- Pasang PWA melalui **Install app/Tambahkan ke layar utama**.
+- Notification API memeriksa alert setiap 30 detik ketika aplikasi terlihat; ini bukan FCM/native background push.
+- Capacitor membuka URL Next.js; `/api/*` tetap berjalan di server. Jangan mengaktifkan static export untuk seluruh aplikasi.
+- Paket `@capacitor/core`, `@capacitor/cli`, dan `@capacitor/android` dipin ke **7.6.11**, kompatibel dengan Node 20.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-database.ps1
+$env:CAPACITOR_SERVER_URL = "http://10.0.2.2:3000/app"
+npm run android:init
+npm run android:sync
+npm run android:open
 ```
 
-Script membuat container PostGIS sementara, menjalankan migrasi dan seed, menguji skor/radius/alert/simulasi/reset, lalu menghapus container. Bootstrap kompatibilitas di `supabase/tests/00_test_bootstrap.sql` hanya untuk container uji dan tidak boleh dijalankan di Supabase produksi.
+`android:init`/`android:sync` menjalankan `scripts/prepare-capacitor.mjs` untuk menyiapkan `out/`. Build APK memerlukan Android Studio/SDK/JDK yang cocok; `cap add`/`cap sync` bukan build APK. Dokumentasi tidak mengklaim bundel APK siap distribusi.
 
-## Urutan berikutnya
+## Struktur penting
 
-1. Setup Next.js App Router, TypeScript, Tailwind, generated database types.
-2. API BMKG dengan cache 15 menit dan fallback berlabel.
-3. Upload privat + Gemini strict JSON validation dan penolakan spam.
-4. DERAS Radar dan Realtime.
-5. DERAS Lapor PWA kamera + GPS.
-6. Simulasi 90 detik, push/Telegram, lalu wrapper Capacitor APK.
+```text
+src/
+├── app/
+│   ├── dashboard/           # DERAS Radar
+│   ├── app/                 # DERAS Lapor + offline route
+│   └── api/                 # snapshot, reports, weather, simulation, alerts
+├── features/radar/          # live map, feed, simulasi, alert center
+├── features/lapor/          # kamera, GPS, PWA, riwayat
+├── lib/                     # risk, repository, Gemini, BMKG, security
+└── types/deras.ts           # kontrak bersama
+supabase/
+├── migrations/
+├── tests/
+└── seed.sql
+public/
+├── icons/                   # ikon PWA/maskable
+└── seed/reports/            # ilustrasi demo + atribusi
+```
+
+Dokumentasi teknis: [architecture.md](docs/architecture.md), [implementation-contract.md](docs/implementation-contract.md), dan [demo-script.md](docs/demo-script.md).
+
+## Validasi
+
+```powershell
+npm run typecheck
+npm run lint
+npm test
+npm run test:db
+npm run test:e2e
+npm run build
+```
+
+- Unit test memakai Node test melalui `tsx`; tidak memanggil layanan eksternal.
+- `test:db` membutuhkan Docker Desktop dan menjalankan PostGIS sementara, lalu membersihkannya. Kegagalan mencetak status/log container untuk diagnosis.
+- Playwright menjalankan API, foto, signed media, simulasi/reset, dashboard desktop, dan laporan GPS mobile. Default memakai **Microsoft Edge** yang terpasang; ubah `PLAYWRIGHT_CHANNEL` bila diperlukan.
+- Hasil browser/screenshot berada di `test-results/` dan tidak disimpan ke Git.
+
+## Batas demo
+
+- Alert browser/PWA berfungsi saat aplikasi terbuka; push native/FCM belum merupakan bagian prototype.
+- OpenStreetMap/CARTO tile memerlukan jaringan; data dan alur simulasi tetap lokal.
+- Kredensial live tidak disertakan. Keberhasilan mode lokal bukan bukti integrasi layanan eksternal.
+- Sebelum produksi: tambahkan autentikasi petugas, kebijakan operasional/rate limit, autentikasi kontrol simulasi, background push, observability, serta pengujian perangkat fisik.

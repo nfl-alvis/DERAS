@@ -39,7 +39,9 @@ export class LocalRepository implements DerasRepository {
       try {
         await mkdir(this.lockPath);
         await writeFile(path.join(this.lockPath, "owner"), `${process.pid}\n${Date.now()}`, "utf8");
-        return async () => { await rm(this.lockPath, { recursive: true, force: true }); };
+        return async () => {
+          await rm(this.lockPath, { recursive: true, force: true, maxRetries: 8, retryDelay: 25 });
+        };
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
         try {

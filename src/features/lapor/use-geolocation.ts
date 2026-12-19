@@ -12,6 +12,15 @@ export type Coordinates = {
 
 export type LocationStatus = "idle" | "locating" | "ready" | "error";
 
+export function isValidCoordinates(value: unknown): value is { lat: number; lng: number } {
+  if (!value || typeof value !== "object") return false;
+  const point = value as { lat?: unknown; lng?: unknown };
+  return (
+    typeof point.lat === "number" && Number.isFinite(point.lat) && point.lat >= -90 && point.lat <= 90 &&
+    typeof point.lng === "number" && Number.isFinite(point.lng) && point.lng >= -180 && point.lng <= 180
+  );
+}
+
 export function useGeolocation() {
   const [coordinates, setCoordinates] = useState<Coordinates | null>(null);
   const [status, setStatus] = useState<LocationStatus>("idle");
@@ -28,6 +37,12 @@ export function useGeolocation() {
     setError(null);
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        if (!isValidCoordinates({ lat: position.coords.latitude, lng: position.coords.longitude })) {
+          setCoordinates(null);
+          setStatus("error");
+          setError("Koordinat GPS tidak valid. Ketuk peta untuk memilih titik laporan secara manual.");
+          return;
+        }
         setCoordinates({
           lat: position.coords.latitude,
           lng: position.coords.longitude,
@@ -51,6 +66,12 @@ export function useGeolocation() {
   }, []);
 
   const setManualLocation = useCallback((lat: number, lng: number) => {
+    if (!isValidCoordinates({ lat, lng })) {
+      setCoordinates(null);
+      setStatus("error");
+      setError("Koordinat titik tidak valid. Pilih kembali titik kejadian.");
+      return;
+    }
     setCoordinates({ lat, lng, accuracy: null, source: "manual", capturedAt: new Date().toISOString() });
     setStatus("ready");
     setError(null);

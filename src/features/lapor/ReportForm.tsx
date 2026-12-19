@@ -22,7 +22,7 @@ import {
 import type { ReportResponse } from "@/types/deras";
 import { submitReport } from "./api";
 import { formatCoordinate, formatFileSize } from "./format";
-import type { useGeolocation } from "./use-geolocation";
+import { isValidCoordinates, type useGeolocation } from "./use-geolocation";
 import { VerificationCard } from "./VerificationCard";
 
 const LocationMap = dynamic(() => import("./LocationMap"), {
@@ -72,7 +72,7 @@ export function ReportForm({ geolocation, onSaved, onHistory }: ReportFormProps)
     const next: Partial<Record<FieldName, string>> = {};
     if (!photo) next.photo = photoError ?? "Tambahkan foto saluran atau genangan.";
     if (!coordinates) next.location = "Tentukan lokasi dengan GPS atau ketuk titik kejadian di peta.";
-    else if (coordinates.lat < -11 || coordinates.lat > 6 || coordinates.lng < 95 || coordinates.lng > 141) {
+    else if (!isValidCoordinates(coordinates) || coordinates.lat < -11 || coordinates.lat > 6 || coordinates.lng < 95 || coordinates.lng > 141) {
       next.location = "Titik laporan harus berada di wilayah Indonesia.";
     }
     if (description.trim().length < 10) next.description = "Deskripsi perlu minimal 10 karakter.";
