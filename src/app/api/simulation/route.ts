@@ -1,9 +1,9 @@
-import { json, requireDemoKey, serverDynamic, serverError, serverRuntime } from "@/lib/api";
+import { json, requireDemoKey, serverError } from "@/lib/api";
 import { getRepository } from "@/lib/repository";
 import type { SimulationRequest, SimulationResponse } from "@/types/deras";
 
-export const runtime = serverRuntime;
-export const dynamic = serverDynamic;
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 function validZoneIds(value: unknown): value is string[] | undefined {
   return value === undefined || (Array.isArray(value) && value.every((id) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)));

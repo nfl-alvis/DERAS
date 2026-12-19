@@ -19,6 +19,3 @@ export function requireDemoKey(request: Request): NextResponse | null {
   }
   return null;
 }
-
-export const serverRuntime = "nodejs";
-export const serverDynamic = "force-dynamic";

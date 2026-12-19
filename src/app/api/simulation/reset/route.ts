@@ -1,9 +1,9 @@
-import { json, requireDemoKey, serverDynamic, serverError, serverRuntime } from "@/lib/api";
+import { json, requireDemoKey, serverError } from "@/lib/api";
 import { getRepository } from "@/lib/repository";
 import type { SimulationResponse } from "@/types/deras";
 
-export const runtime = serverRuntime;
-export const dynamic = serverDynamic;
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<Response> {
   const unauthorized = requireDemoKey(request);
