@@ -1,5 +1,5 @@
-const SHELL_CACHE = "deras-lapor-shell-v1";
-const RUNTIME_CACHE = "deras-lapor-runtime-v1";
+const SHELL_CACHE = "deras-lapor-shell-v2";
+const RUNTIME_CACHE = "deras-lapor-runtime-v2";
 const OFFLINE_URL = "/app/offline";
 const INSTALL_ASSETS = [
   OFFLINE_URL,
@@ -60,6 +60,18 @@ async function cacheFirstAsset(request) {
   return response;
 }
 
+async function networkFirstAsset(request) {
+  const cache = await caches.open(RUNTIME_CACHE);
+  const cached = await cache.match(request);
+  try {
+    const response = await fetch(request);
+    if (response.ok) await cache.put(request, response.clone());
+    return response;
+  } catch {
+    return cached || Response.error();
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -71,7 +83,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (["script", "style", "image", "font"].includes(request.destination)) {
+  if (["script", "style"].includes(request.destination)) {
+    event.respondWith(networkFirstAsset(request));
+    return;
+  }
+
+  if (["image", "font"].includes(request.destination)) {
     event.respondWith(cacheFirstAsset(request));
   }
 });

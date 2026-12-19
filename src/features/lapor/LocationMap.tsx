@@ -16,8 +16,30 @@ type LocationMapProps = {
 function PositionController({ position }: { position: [number, number] }) {
   const map = useMap();
   useEffect(() => {
-    map.flyTo(position, Math.max(map.getZoom(), 16), { duration: 0.45 });
+    const frame = requestAnimationFrame(() => {
+      map.invalidateSize({ pan: false });
+      map.flyTo(position, Math.max(map.getZoom(), 16), { duration: 0.45 });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [map, position]);
+  return null;
+}
+
+function ResizeMapToVisibleContainer() {
+  const map = useMap();
+  useEffect(() => {
+    const container = map.getContainer();
+    const frame = requestAnimationFrame(() => map.invalidateSize({ pan: false }));
+    if (typeof ResizeObserver === "undefined") {
+      return () => cancelAnimationFrame(frame);
+    }
+    const observer = new ResizeObserver(() => map.invalidateSize({ pan: false }));
+    observer.observe(container);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [map]);
   return null;
 }
 
@@ -58,6 +80,7 @@ export default function LocationMap({ coordinates, onChange }: LocationMapProps)
           maxZoom={19}
         />
         <MapClickHandler onChange={onChange} />
+        <ResizeMapToVisibleContainer />
         {coordinates && isValidCoordinates(coordinates) ? (
           <>
             <PositionController position={position} />

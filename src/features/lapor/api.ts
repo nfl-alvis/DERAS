@@ -32,7 +32,7 @@ export async function fetchSnapshot(signal?: AbortSignal): Promise<DashboardSnap
 }
 
 export async function fetchOwnReports(signal?: AbortSignal): Promise<Report[]> {
-  const response = await fetch("/api/snapshot/reports", { cache: "no-store", signal });
+  const response = await fetch("/api/reports", { cache: "no-store", signal });
   const payload = await readJson(response);
   if (!response.ok) throw new ApiRequestError(errorMessage(payload, "Riwayat belum dapat dimuat."), response.status);
 

@@ -28,7 +28,11 @@ test("desktop Radar loads live map and executes extreme-rain simulation", async 
 test("mobile Lapor submits camera/GPS report and shows verification history", async ({ page }) => {
   test.skip(test.info().project.name !== "mobile", "Mobile-only visual flow");
   const scriptErrors: string[] = [];
-  page.on("pageerror", (error) => scriptErrors.push(error.message));
+  page.on("pageerror", (error) => {
+    console.log("UI_PAGE_ERROR", error.message);
+    scriptErrors.push(error.message);
+  });
+
   await page.addInitScript(() => {
     const position = { coords: { latitude: -7.9534, longitude: 112.615, accuracy: 12 }, timestamp: Date.now() };
     Object.defineProperty(navigator, "geolocation", {
