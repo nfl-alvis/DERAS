@@ -9,6 +9,7 @@ export const metadata: Metadata = {
   title: { default: "DERAS", template: "%s · DERAS" },
   description: "Radar Drainase & Peringatan Dini Banjir Hiper-Lokal Berbasis AI.",
   applicationName: "DERAS",
+  icons: { icon: [{ url: "/favicon.svg", type: "image/svg+xml" }] },
 };
 
 export const viewport: Viewport = {
