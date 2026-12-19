@@ -2,6 +2,7 @@ import { json, serverError } from "@/lib/api";
 import { getRepository } from "@/lib/repository";
 import { InputValidationError, validateReportForm } from "@/lib/validation";
 import { responseMessage, verifyReportImage } from "@/lib/verification";
+import { autoDeliverAfterMutation, captureTelegramAlertBaseline } from "@/lib/telegram";
 import type { ReportResponse } from "@/types/deras";
 
 export const runtime = "nodejs";
@@ -23,13 +24,16 @@ export async function POST(request: Request): Promise<Response> {
     }
     const input = await validateReportForm(await request.formData());
     const result = await verifyReportImage(input.bytes, input.mime, input.description);
-    const report = await getRepository().createReport({
+    const repository = getRepository();
+    const alertBaseline = await captureTelegramAlertBaseline(repository);
+    const report = await repository.createReport({
       ...input,
       verification: result.verification,
       verificationStatus: result.verificationStatus,
       verificationMode: result.verificationMode,
       aiModel: result.model,
     });
+    await autoDeliverAfterMutation(repository, alertBaseline, () => repository.listAlerts());
     const response: ReportResponse = {
       ok: result.verificationStatus === "verified",
       report,
