@@ -39,6 +39,7 @@ export function LandingCinematic({ progress }: {
   const [stage, setStage] = useState(0);
   const [sceneVisible, setSceneVisible] = useState(false);
   const [sceneEnhancementReady, setSceneEnhancementReady] = useState(false);
+  const [sceneReady, setSceneReady] = useState(false);
   const hostRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -64,7 +65,7 @@ export function LandingCinematic({ progress }: {
 
   const reducedMotion = systemReducedMotion ?? true;
   return (
-    <div ref={hostRef} className="landing-world" aria-describedby="landing-scene-summary">
+    <div ref={hostRef} className="landing-world" aria-describedby="landing-scene-summary" data-scene-ready={sceneReady}>
       <div className="landing-scene-stage" aria-live="polite">
 
         <span>{SCENE_COPY[stage]}</span>
@@ -74,12 +75,14 @@ export function LandingCinematic({ progress }: {
           {reducedMotion || !sceneVisible || !sceneEnhancementReady ? (
             <StaticCity />
           ) : (
+            <>
             <Canvas
               shadows
               dpr={[1, 1.5]}
               camera={{ position: [5.6, 4.3, 13.8], fov: 38, near: 0.1, far: 100 }}
               gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}
               onCreated={({ gl }) => {
+                setSceneReady(false);
                 gl.shadowMap.autoUpdate = false;
                 gl.shadowMap.needsUpdate = true;
                 gl.shadowMap.type = PCFShadowMap;
@@ -90,8 +93,10 @@ export function LandingCinematic({ progress }: {
                 );
               }}
             >
-              <CinematicModel progress={progress} reducedMotion={Boolean(systemReducedMotion)} />
+              <CinematicModel progress={progress} reducedMotion={Boolean(systemReducedMotion)} onFirstFrame={() => setSceneReady(true)} />
             </Canvas>
+            {!sceneReady && <div className="landing-scene-loading" aria-hidden="true"><StaticCity titleId="loading-city" /></div>}
+            </>
           )}
         </SceneBoundary>
       </div>

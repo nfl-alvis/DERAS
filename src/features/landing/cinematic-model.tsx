@@ -9,6 +9,7 @@ import * as THREE from "three";
 type SceneProps = {
   progress: MotionValue<number>;
   reducedMotion: boolean;
+  onFirstFrame?: () => void;
 };
 
 const MATERIAL = {
@@ -292,31 +293,42 @@ function ReportMarker({ reducedMotion }: { reducedMotion: boolean }) {
   );
 }
 
-function CameraFlight({ progress, reducedMotion }: SceneProps) {
-  const target = useRef(new THREE.Vector3());
+function CameraFlight({ progress, reducedMotion, onFirstFrame }: SceneProps) {
+  const target = useRef(new THREE.Vector3(-0.4, -0.85, 3.2));
+  const renderedFrames = useRef(0);
   const position = useMemo(() => new THREE.Vector3(), []);
   const lookAt = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera }, delta) => {
-    const value = reducedMotion ? 0 : progress.get();
+    const rawProgress = progress.get();
+    const value = reducedMotion || !Number.isFinite(rawProgress) ? 0 : THREE.MathUtils.clamp(rawProgress, 0, 1);
     const segment = Math.min(CAMERA_VIEWS.length - 2, Math.floor(value * 3));
     const local = value * 3 - segment;
     const eased = local * local * (3 - 2 * local);
     position.lerpVectors(CAMERA_VIEWS[segment].position, CAMERA_VIEWS[segment + 1].position, eased);
     lookAt.lerpVectors(CAMERA_VIEWS[segment].target, CAMERA_VIEWS[segment + 1].target, eased);
     const damping = reducedMotion ? 1 : Math.min(delta * 2.8, 1);
-    camera.position.lerp(position, damping);
-    target.current.lerp(lookAt, damping);
+    if (renderedFrames.current === 0) {
+      camera.position.copy(position);
+      target.current.copy(lookAt);
+    } else {
+      camera.position.lerp(position, damping);
+      target.current.lerp(lookAt, damping);
+    }
     camera.lookAt(target.current);
+    if (onFirstFrame && renderedFrames.current < 2) {
+      renderedFrames.current += 1;
+      if (renderedFrames.current === 2) onFirstFrame();
+    }
   });
   return null;
 }
 
-export function CinematicModel({ progress, reducedMotion }: SceneProps) {
+export function CinematicModel({ progress, reducedMotion, onFirstFrame }: SceneProps) {
   const texture = useConcreteTexture();
   useEffect(() => () => texture.dispose(), [texture]);
   return (
     <>
-      <CameraFlight progress={progress} reducedMotion={reducedMotion} />
+      <CameraFlight progress={progress} reducedMotion={reducedMotion} onFirstFrame={onFirstFrame} />
       <color attach="background" args={[MATERIAL.night]} />
       <fog attach="fog" args={[MATERIAL.night, 17, 39]} />
       <ambientLight intensity={0.72} color="#b5d8e2" />
@@ -350,11 +362,11 @@ export function CinematicModel({ progress, reducedMotion }: SceneProps) {
   );
 }
 
-export function StaticCity() {
+export function StaticCity({ titleId = "static-city" }: { titleId?: string }) {
   return (
-    <svg className="landing-static-city" viewBox="0 0 800 800" role="img" aria-labelledby="static-city-title static-city-description">
-      <title id="static-city-title">Potongan saluran air Kota Malang</title>
-      <desc id="static-city-description">Ilustrasi culvert beton dengan gril logam, jalan basah, aliran biru, dan pelaporan hambatan dari warga.</desc>
+    <svg className="landing-static-city" viewBox="0 0 800 800" role="img" aria-labelledby={`${titleId}-title ${titleId}-description`}>
+      <title id={`${titleId}-title`}>Potongan saluran air Kota Malang</title>
+      <desc id={`${titleId}-description`}>Ilustrasi culvert beton dengan gril logam, jalan basah, aliran biru, dan pelaporan hambatan dari warga.</desc>
       <rect width="800" height="800" fill="#102f39" />
       <path d="M0 445 320 112 800 423v377H0Z" fill="#60726e" />
       <path d="M147 474a250 250 0 0 1 504 0v181H147Z" fill="#a5aca7" />
