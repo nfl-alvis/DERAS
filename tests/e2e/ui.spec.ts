@@ -21,7 +21,7 @@ test("desktop Radar loads live map and executes extreme-rain simulation", async 
   await page.screenshot({ path: "test-results/deras-radar-simulasi.png", fullPage: true });
 
   await page.getByRole("button", { name: "Reset Simulasi", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Tutup kontrol simulasi" }).locator("span")).toHaveText("Simulasi");
+  await expect(page.getByRole("button", { name: "Buka kontrol simulasi hujan lebat" })).toHaveAttribute("aria-expanded", "false");
   expect(scriptErrors).toEqual([]);
 });
 

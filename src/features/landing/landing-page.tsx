@@ -41,7 +41,7 @@ export function LandingPage() {
           <motion.section
             className="landing-hero"
             aria-labelledby="landing-hero-title"
-            initial="hidden"
+            initial="visible"
             animate="visible"
             variants={{
               hidden: {},
@@ -51,10 +51,10 @@ export function LandingPage() {
             <motion.div variants={{ hidden: { opacity: 0, y: 24 }, visible: { opacity: 1, y: 0, transition: { duration: 0.75, ease: [0.16, 1, 0.3, 1] } } }}>
               <p className="landing-locality"><MapPin /> Kota Malang, Jawa Timur</p>
               <h1 id="landing-hero-title">
-                Sebelum air naik, <span className="landing-underlined">selokan</span> bercerita.
+                Banjir dimulai<br /><span className="landing-underlined">dari saluran.</span>
               </h1>
               <p className="landing-hero-description">
-                Warga mengirim foto. Cuaca memberi konteks. DERAS mengubah keduanya menjadi peringatan dini di kelurahanmu.
+                Radar risiko air dan sumbatan dari warga, cuaca BMKG, dan verifikasi AI.
               </p>
               <div className="landing-actions">
                 <Link className="landing-button landing-button-primary" href="/dashboard">
@@ -78,7 +78,7 @@ export function LandingPage() {
           <section className="landing-step" id="laporan" aria-labelledby="landing-report-title">
             <div className="landing-step-copy">
               <span className="landing-step-index"><Camera /> Warga melihat lebih dulu</span>
-              <h2 id="landing-report-title">Satu foto.<br />Seluruh cerita.</h2>
+              <h2 id="landing-report-title">Temukan hambatan.<br />Sebelum hujan.</h2>
               <p>
                 Selokan tersumbat tidak perlu menunggu siaran berita. Warga cukup mengambil foto, mengonfirmasi titik GPS, lalu mengirim dalam satu alur singkat.
               </p>
@@ -93,7 +93,7 @@ export function LandingPage() {
           <section className="landing-step" aria-labelledby="landing-risk-title">
             <div className="landing-step-copy">
               <span className="landing-step-index"><CloudRain /> Hujan memberi konteks</span>
-              <h2 id="landing-risk-title">Risiko dihitung.<br /><span className="landing-subtle">Bukan ditebak.</span></h2>
+              <h2 id="landing-risk-title">Lokasi menentukan<br /><span className="landing-subtle">seberapa jauh risikonya.</span></h2>
               <p>
                 Prakiraan mikro BMKG bertemu laporan sumbatan aktif dalam radius 1 km. Setiap tambahan skor dapat dijelaskan hingga ke foto sumbernya.
               </p>
@@ -106,7 +106,7 @@ export function LandingPage() {
           <section className="landing-step" aria-labelledby="landing-alert-title">
             <div className="landing-step-copy">
               <span className="landing-step-index"><BellRing /> Saatnya bertindak</span>
-              <h2 id="landing-alert-title">Peringatan datang<br />sebelum genangan.</h2>
+              <h2 id="landing-alert-title">Respons tiba<br />sebelum air naik.</h2>
               <p>
                 Zona berubah, relawan tahu titik yang dibersihkan dahulu, dan warga menerima alert ketika kondisi bergerak menuju SIAGA.
               </p>
@@ -180,7 +180,7 @@ export function LandingPage() {
           </div>
           <div className="landing-preview-shell" id="radar-preview">
             <div className="landing-preview-bar">
-              <span className="landing-preview-window-dots"><i /><i /><i /></span>
+
               <span>DERAS Radar · Live preview</span>
               <Link href="/dashboard" target="_blank" rel="noreferrer">Buka penuh <ArrowUpRight /></Link>
             </div>
@@ -207,7 +207,7 @@ export function LandingPage() {
         <footer className="landing-footer">
           <Link className="landing-brand landing-footer-brand" href="/"><BrandMark /><span>DERAS</span></Link>
           <p>Prototype civic-tech untuk peringatan awal. Selalu konfirmasi kondisi lapangan dan ikuti arahan petugas setempat.</p>
-          <span>Kota Malang · 2026</span>
+          <span>Kota Malang, 2026</span>
         </footer>
       </main>
     </MotionConfig>

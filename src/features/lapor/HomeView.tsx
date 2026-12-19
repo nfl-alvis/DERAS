@@ -1,10 +1,13 @@
+import Link from "next/link";
 import {
   AlertTriangle,
   ArrowRight,
+  ArrowUpRight,
   Bell,
   BellOff,
   Camera,
   CheckCircle2,
+  ChevronDown,
   CloudRain,
   Download,
   Info,
@@ -45,7 +48,7 @@ export function HomeView({ snapshot, loading, error, onRefresh, geolocation, pwa
   const modeLabel = snapshot?.mode === "local" ? "Data demo lokal" : "Data Supabase";
 
   return (
-    <div className="lapor-home">
+    <div className="lapor-home lapor-view-enter">
       <section className="lapor-risk-card" aria-labelledby="risk-heading">
         <div className="lapor-risk-topline">
           <span className="lapor-live-label"><span /> Risiko di sekitarmu</span>
@@ -60,16 +63,16 @@ export function HomeView({ snapshot, loading, error, onRefresh, geolocation, pwa
           <>
             <div className="lapor-risk-main">
               <div>
-                <div className="lapor-zone-name"><MapPin size={18} aria-hidden="true" /><h2 id="risk-heading">{zone.name}</h2></div>
+                <div className="lapor-zone-name"><MapPin size={17} aria-hidden="true" /><h2 id="risk-heading">{zone.name}</h2></div>
                 <p>{zone.district} · {zone.city}</p>
                 <span className="lapor-risk-distance">
                   {coordinates ? `${formatDistance(distance ?? 0)} dari titikmu` : "Zona demo terdekat pusat Malang"}
                 </span>
               </div>
-              <div className={`lapor-risk-badge lapor-risk-${zone.status}`}><span>{zone.risk_score}</span><small>skor</small></div>
+              <div className={`lapor-risk-badge lapor-risk-${zone.status}`}><span>{riskLabels[zone.status]}</span><small>Skor {zone.risk_score}/100</small></div>
             </div>
             <div className={`lapor-status-banner lapor-status-${zone.status}`}>
-              {zone.status === "aman" ? <ShieldCheck size={24} aria-hidden="true" /> : <AlertTriangle size={24} aria-hidden="true" />}
+              {zone.status === "aman" ? <ShieldCheck size={23} aria-hidden="true" /> : <AlertTriangle size={23} aria-hidden="true" />}
               <div><strong>{riskLabels[zone.status]}</strong><p>{zone.status === "aman" ? "Aliran relatif normal. Tetap pantau perubahan cuaca." : zone.status === "waspada" ? "Ada faktor cuaca atau laporan yang perlu diwaspadai." : "Hindari area rawan dan ikuti arahan petugas setempat."}</p></div>
             </div>
             {zone.is_simulated ? <div className="lapor-simulation-label"><Sparkles size={16} /> SIMULASI — bukan kondisi darurat aktual</div> : null}
@@ -82,6 +85,10 @@ export function HomeView({ snapshot, loading, error, onRefresh, geolocation, pwa
               {distance !== null && distance > 1000 ? "Di luar radius 1 km zona; indikator ini hanya menunjukkan zona terdekat. " : ""}
               Diperbarui {formatDateTime(zone.updated_at)}.
             </p>
+            <Link className="lapor-map-story" href="/dashboard">
+              <span><strong>Lihat peta risiko</strong><small>Zona, sumber cuaca, dan laporan terverifikasi.</small></span>
+              <ArrowUpRight size={20} aria-hidden="true" />
+            </Link>
           </>
         ) : (
           <div className="lapor-empty-state"><Info size={25} /><h2>Zona belum tersedia</h2><p>Belum ada data zona yang dapat dibandingkan dengan lokasimu.</p></div>
@@ -102,14 +109,14 @@ export function HomeView({ snapshot, loading, error, onRefresh, geolocation, pwa
       {error && snapshot ? <p className="lapor-stale-note" role="status">Pembaruan terakhir gagal. Data yang tampil mungkin bukan kondisi terbaru.</p> : null}
 
       <button className="lapor-primary-action" type="button" onClick={onReport}>
-        <span className="lapor-action-icon"><Camera size={28} aria-hidden="true" /></span>
-        <span><strong>Lapor saluran atau genangan</strong><small>Kamera + GPS · verifikasi AI otomatis</small></span>
+        <span className="lapor-action-icon"><Camera size={27} aria-hidden="true" /></span>
+        <span><strong>Lapor saluran atau genangan</strong><small>Kamera + GPS · verifikasi segera setelah unggah</small></span>
         <ArrowRight size={22} aria-hidden="true" />
       </button>
 
       {snapshot?.alerts[0] ? (
         <section className={`lapor-latest-alert lapor-alert-${snapshot.alerts[0].severity}`} aria-labelledby="latest-alert-heading">
-          <div className="lapor-card-title"><Bell size={20} /><h2 id="latest-alert-heading">Peringatan terbaru</h2><span>{formatDateTime(snapshot.alerts[0].created_at)}</span></div>
+          <div className="lapor-card-title"><Bell size={19} /><h2 id="latest-alert-heading">Peringatan terbaru</h2><span>{formatDateTime(snapshot.alerts[0].created_at)}</span></div>
           {snapshot.alerts[0].triggered_by === "simulasi" ? <span className="lapor-simulation-chip">SIMULASI</span> : null}
           <strong>{snapshot.alerts[0].title}</strong>
           <p>{snapshot.alerts[0].message}</p>
@@ -118,32 +125,31 @@ export function HomeView({ snapshot, loading, error, onRefresh, geolocation, pwa
       ) : null}
 
       <section className="lapor-settings-card" aria-labelledby="notification-heading">
-        <span className="lapor-settings-icon"><Bell size={23} aria-hidden="true" /></span>
+        <span className="lapor-settings-icon"><Bell size={22} aria-hidden="true" /></span>
         <div>
           <h2 id="notification-heading">Peringatan dini di perangkat ini</h2>
           <p>{pwa.notificationPermission === "granted" ? "Aktif. Alert baru diperiksa setiap 30 detik saat aplikasi terbuka." : pwa.notificationPermission === "denied" ? "Izin diblokir browser. Aktifkan melalui pengaturan situs untuk menerima alert sistem." : pwa.notificationPermission === "unsupported" ? "Browser ini tidak mendukung Notification API. Alert tetap tampil di Beranda." : "Izinkan notifikasi untuk menerima alert baru. Alert simulasi selalu diberi label."}</p>
           {pwa.notificationError ? <span className="lapor-notification-error">{pwa.notificationError}</span> : null}
         </div>
-        {pwa.notificationPermission === "granted" ? <span className="lapor-setting-active"><CheckCircle2 size={19} /> Aktif</span> : pwa.notificationPermission === "unsupported" ? <BellOff size={22} aria-label="Tidak didukung" /> : pwa.notificationPermission === "denied" ? <BellOff size={22} aria-label="Izin diblokir" /> : (
+        {pwa.notificationPermission === "granted" ? <span className="lapor-setting-active"><CheckCircle2 size={18} /> Aktif</span> : pwa.notificationPermission === "unsupported" ? <BellOff size={22} aria-label="Tidak didukung" /> : pwa.notificationPermission === "denied" ? <BellOff size={22} aria-label="Izin diblokir" /> : (
           <button type="button" onClick={() => void pwa.requestNotifications()}>Aktifkan</button>
         )}
       </section>
 
       {!pwa.installed && pwa.installAvailable ? (
         <button className="lapor-install-card" type="button" onClick={() => void pwa.install()}>
-          <Smartphone size={24} /><span><strong>Pasang DERAS di layar utama</strong><small>Akses lebih cepat layaknya aplikasi.</small></span><Download size={21} />
+          <Smartphone size={23} /><span><strong>Pasang DERAS di layar utama</strong><small>Akses lebih cepat layaknya aplikasi.</small></span><Download size={21} />
         </button>
       ) : pwa.installed ? <p className="lapor-installed-note"><CheckCircle2 size={17} /> DERAS terpasang di perangkat ini.</p> : null}
 
-      <section className="lapor-how-card" aria-labelledby="how-heading">
-        <p className="lapor-eyebrow">Bantu lingkungan dalam 10 detik</p>
-        <h2 id="how-heading">Dari foto menjadi informasi risiko</h2>
+      <details className="lapor-how-card">
+        <summary><span><small>CARA KERJA</small><strong>Bagaimana laporan diverifikasi?</strong></span><ChevronDown size={20} aria-hidden="true" /></summary>
         <ol>
-          <li><span>01</span><div><strong>Ambil bukti dengan aman</strong><p>Foto saluran tersumbat atau genangan beserta lokasi kejadian.</p></div></li>
-          <li><span>02</span><div><strong>AI melakukan penyaringan</strong><p>Foto yang tidak relevan ditolak agar peta tetap dapat dipercaya.</p></div></li>
+          <li><span>01</span><div><strong>Ambil bukti dengan aman</strong><p>Foto saluran tersumbat atau genangan, lalu pastikan titik kejadian.</p></div></li>
+          <li><span>02</span><div><strong>AI melakukan penyaringan</strong><p>Foto yang tidak relevan ditolak agar peta tetap dapat dipercaya. Fallback lokal diberi label.</p></div></li>
           <li><span>03</span><div><strong>Risiko zona diperbarui</strong><p>Laporan valid berbobot sesuai keparahan di radius 1 km.</p></div></li>
         </ol>
-      </section>
+      </details>
 
       <p className="lapor-data-footnote">{modeLabel}{snapshot ? ` · Snapshot ${formatDateTime(snapshot.updated_at)}` : ""}. Bukan pengganti arahan resmi BPBD.</p>
     </div>

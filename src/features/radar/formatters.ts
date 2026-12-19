@@ -48,6 +48,7 @@ export function sourceLabel(source: string) {
   if (normalized.includes("cache")) return "Cache BMKG";
   if (normalized.includes("simulasi")) return "Simulasi BMKG";
   if (normalized.includes("bmkg")) return "BMKG";
+  if (normalized.includes("seed")) return "Data demo lokal";
   return source;
 }
 

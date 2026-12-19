@@ -2,8 +2,9 @@
 
 **Radar drainase dan peringatan dini banjir hiper-lokal berbasis laporan warga, prakiraan BMKG, dan verifikasi AI.**
 
-DERAS memiliki satu backend dan dua antarmuka dalam satu Next.js App Router:
+DERAS memiliki satu backend, satu beranda sinematik, dan dua antarmuka operasional dalam satu Next.js App Router:
 
+- **Beranda (`/`)** — cerita visual culvert beton, gril, dan aliran air berbasis WebGL dengan kamera yang mengikuti scroll serta fallback statis untuk preferensi reduced-motion. CTA mengarah langsung ke Radar dan Lapor.
 - **DERAS Radar (`/dashboard`)** — dark-slate command center untuk relawan/RT/RW: peta risiko, foto laporan terverifikasi, prioritas pembersihan, alert center, dan kontrol simulasi.
 - **DERAS Lapor (`/app`)** — light mobile-first PWA untuk warga: kamera/galeri, auto-GPS atau pin manual, verifikasi laporan, risiko terdekat, riwayat perangkat, dan notifikasi.
 
@@ -19,6 +20,7 @@ npm run dev
 
 Buka:
 
+- `http://localhost:3000/`
 - `http://localhost:3000/dashboard`
 - `http://localhost:3000/app`
 

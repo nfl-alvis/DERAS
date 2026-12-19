@@ -22,7 +22,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 5,
   viewportFit: "cover",
-  themeColor: "#0b514c",
+  themeColor: "#e7eddd",
 };
 
 export default function LaporLayout({ children }: Readonly<{ children: React.ReactNode }>) {

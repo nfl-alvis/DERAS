@@ -20,9 +20,10 @@ export function VerificationCard({ result, onReset, onEdit, onHistory }: Verific
   const confidence = Number.isFinite(verification.confidence)
     ? `${Math.round(Math.max(0, Math.min(1, verification.confidence)) * 100)}%`
     : "Belum tersedia";
+  const localFallback = result.verification_mode === "local-fallback";
 
   return (
-    <section id="hasil-verifikasi" className={`lapor-result lapor-result-${rejected ? "rejected" : needsReview ? "review" : "success"}`} aria-live="polite">
+    <section id="hasil-verifikasi" className={`lapor-result lapor-view-enter lapor-result-${rejected ? "rejected" : needsReview ? "review" : "success"}`} aria-live="polite">
       <div className="lapor-result-heading">
         <span className="lapor-result-icon"><Icon size={26} aria-hidden="true" /></span>
         <div>
@@ -31,6 +32,10 @@ export function VerificationCard({ result, onReset, onEdit, onHistory }: Verific
         </div>
       </div>
       <p className="lapor-result-message">{result.message}</p>
+      <div className={`lapor-verification-source ${localFallback ? "lapor-source-fallback" : "lapor-source-ai"}`}>
+        <ClipboardCheck size={18} aria-hidden="true" />
+        <div><strong>{localFallback ? "Mode fallback lokal" : "Verifikasi visual Gemini AI"}</strong><p>{localFallback ? "Penapisan memakai deskripsi laporan, bukan analisis visual AI." : "Foto dan deskripsi diperiksa oleh AI visual."}</p></div>
+      </div>
 
       {!rejected && report ? (
         <div className="lapor-report-id">
@@ -42,7 +47,7 @@ export function VerificationCard({ result, onReset, onEdit, onHistory }: Verific
       <dl className="lapor-verification-grid">
         <div><dt>Jenis temuan</dt><dd>{issue}</dd></div>
         <div><dt>Tingkat keparahan</dt><dd>{rejected ? "Tidak dihitung" : severity}</dd></div>
-        <div><dt>Keyakinan AI</dt><dd>{confidence}</dd></div>
+        <div><dt>{localFallback ? "Keyakinan penapisan" : "Keyakinan AI"}</dt><dd>{confidence}</dd></div>
       </dl>
 
       <div className="lapor-ai-note">
@@ -68,7 +73,7 @@ export function VerificationCard({ result, onReset, onEdit, onHistory }: Verific
         </div>
       ) : null}
 
-      <p className="lapor-ai-disclaimer">Hasil AI membantu penyaringan awal dan dapat ditinjau oleh petugas. Jangan masuk ke area genangan untuk mengambil foto.</p>
+      <p className="lapor-ai-disclaimer">{localFallback ? "Fallback lokal hanya menapis kata kunci pada deskripsi dan perlu ditinjau bila konteks tidak jelas. " : "Hasil AI membantu penyaringan awal dan dapat ditinjau oleh petugas. "}Jangan masuk ke area genangan untuk mengambil foto.</p>
 
       <div className="lapor-result-actions">
         {rejected ? (

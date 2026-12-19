@@ -26,9 +26,9 @@ class SceneBoundary extends Component<{ children: ReactNode; }, { failed: boolea
 }
 
 const SCENE_COPY = [
-  "Seluruh kota, dalam satu pandangan",
-  "Hambatan ditemukan warga",
-  "Risiko dihitung secara transparan",
+  "Pintu masuk saluran",
+  "Laporan mulai terlihat",
+  "Aliran dihitung per lokasi",
   "Peringatan sampai kepada warga",
 ];
 
@@ -66,7 +66,7 @@ export function LandingCinematic({ progress }: {
   return (
     <div ref={hostRef} className="landing-world" aria-describedby="landing-scene-summary">
       <div className="landing-scene-stage" aria-live="polite">
-        <span className={`landing-scene-dot ${stage === 3 ? "is-alert" : ""}`} />
+
         <span>{SCENE_COPY[stage]}</span>
       </div>
       <div className="landing-canvas">
@@ -77,7 +77,7 @@ export function LandingCinematic({ progress }: {
             <Canvas
               shadows
               dpr={[1, 1.5]}
-              camera={{ position: [10.5, 9.5, 11.5], fov: 35, near: 0.1, far: 80 }}
+              camera={{ position: [5.6, 4.3, 13.8], fov: 38, near: 0.1, far: 100 }}
               gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}
               onCreated={({ gl }) => {
                 gl.shadowMap.autoUpdate = false;
@@ -86,7 +86,7 @@ export function LandingCinematic({ progress }: {
                 gl.domElement.setAttribute("role", "img");
                 gl.domElement.setAttribute(
                   "aria-label",
-                  "Miniatur 3D Kota Malang. Scroll membawa kamera dari kota ke laporan sumbatan, analisis risiko, lalu peringatan dini.",
+                  "Potongan 3D culvert beton, gril logam, jalan basah, dan aliran drainase. Scroll membawa kamera dari pintu saluran ke laporan sumbatan, aliran air, lalu keluar menuju peringatan.",
                 );
               }}
             >
@@ -96,7 +96,7 @@ export function LandingCinematic({ progress }: {
         </SceneBoundary>
       </div>
       <p id="landing-scene-summary" className="sr-only">
-        Sebuah kota miniatur dengan bangunan tanah liat, pepohonan, dan saluran biru. Narasi visual bergerak dari pelaporan drainase warga, kalkulasi risiko, sampai peringatan banjir.
+        Potongan culvert dengan beton bertekstur, gril logam, air yang mengalir, dan laporan hambatan dari warga. Kamera bergerak melalui saluran, dari deteksi sampai peringatan.
       </p>
       <motion.div
         className="landing-scene-progress"

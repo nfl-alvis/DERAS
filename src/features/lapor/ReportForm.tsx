@@ -65,7 +65,7 @@ export function ReportForm({ geolocation, onSaved, onHistory }: ReportFormProps)
   }, [preview]);
 
   useEffect(() => {
-    if (result) document.getElementById("hasil-verifikasi")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (result) document.getElementById("hasil-verifikasi")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   }, [result]);
 
   const errors = useMemo(() => {
@@ -161,10 +161,15 @@ export function ReportForm({ geolocation, onSaved, onHistory }: ReportFormProps)
   }
 
   return (
-    <form className="lapor-form" onSubmit={handleSubmit} noValidate aria-busy={busy}>
+    <form className="lapor-form lapor-view-enter" onSubmit={handleSubmit} noValidate aria-busy={busy}>
       <div className="lapor-safety-note">
         <Navigation size={20} aria-hidden="true" />
         <p><strong>Utamakan keselamatan.</strong> Foto dari pinggir saluran, jangan berdiri di jalan atau masuk ke genangan.</p>
+      </div>
+
+      <div className="lapor-verification-promise">
+        <Sparkles size={19} aria-hidden="true" />
+        <p><strong>Verifikasi langsung setelah unggah.</strong> Jika AI visual tidak tersedia, mode fallback lokal menilai deskripsi dan ditandai dengan jelas.</p>
       </div>
 
       <section className="lapor-form-section" aria-labelledby="foto-heading">
@@ -293,23 +298,25 @@ export function ReportForm({ geolocation, onSaved, onHistory }: ReportFormProps)
         <p className="lapor-field-help"><LockKeyhole size={14} /> Nama hanya dicantumkan bila kamu mengisinya.</p>
       </section>
 
-      {submitError ? <div className="lapor-submit-error" role="alert"><strong>Laporan belum terkirim</strong><p>{submitError}</p></div> : null}
-      {busy ? (
-        <div className="lapor-progress-card" role="status" aria-live="assertive">
-          {submitPhase === "verifying" ? <Sparkles size={25} aria-hidden="true" /> : <Upload size={25} aria-hidden="true" />}
-          <div>
-            <strong>{submitPhase === "verifying" ? "AI Memverifikasi Foto..." : `Mengunggah foto… ${uploadProgress}%`}</strong>
-            <p>{submitPhase === "verifying" ? "Gemini memeriksa jenis temuan dan tingkat keparahan. Mohon tetap di halaman ini." : "Foto dan titik lokasi sedang dikirim dengan aman."}</p>
+      <div className="lapor-submit-dock">
+        {submitError ? <div className="lapor-submit-error" role="alert"><strong>Laporan belum terkirim</strong><p>{submitError}</p></div> : null}
+        {busy ? (
+          <div className="lapor-progress-card" role="status" aria-live="assertive">
+            {submitPhase === "verifying" ? <Sparkles size={25} aria-hidden="true" /> : <Upload size={25} aria-hidden="true" />}
+            <div>
+              <strong>{submitPhase === "verifying" ? "Memverifikasi laporan…" : `Mengunggah foto… ${uploadProgress}%`}</strong>
+              <p>{submitPhase === "verifying" ? "AI memeriksa foto; bila tidak tersedia, fallback lokal menilai deskripsi. Mohon tetap di halaman ini." : "Foto dan titik lokasi sedang dikirim dengan aman."}</p>
+            </div>
+            {submitPhase === "uploading" ? <progress max="100" value={uploadProgress}>{uploadProgress}%</progress> : <LoaderCircle className="lapor-spin" size={23} aria-hidden="true" />}
           </div>
-          {submitPhase === "uploading" ? <progress max="100" value={uploadProgress}>{uploadProgress}%</progress> : <LoaderCircle className="lapor-spin" size={23} aria-hidden="true" />}
-        </div>
-      ) : null}
+        ) : null}
 
-      <button className="lapor-submit" type="submit" disabled={busy}>
-        {busy ? <LoaderCircle className="lapor-spin" size={21} aria-hidden="true" /> : <Send size={21} aria-hidden="true" />}
-        {busy ? "Sedang memproses" : "Kirim untuk verifikasi AI"}
-      </button>
-      <p className="lapor-online-requirement">Pengiriman membutuhkan internet. Jangan tutup halaman hingga hasil verifikasi muncul.</p>
+        <button className="lapor-submit" type="submit" disabled={busy}>
+          {busy ? <LoaderCircle className="lapor-spin" size={21} aria-hidden="true" /> : <Send size={21} aria-hidden="true" />}
+          {busy ? "Sedang memproses" : "Kirim untuk verifikasi AI"}
+        </button>
+        <p className="lapor-online-requirement">Pengiriman membutuhkan internet. Jangan tutup halaman hingga hasil verifikasi muncul.</p>
+      </div>
     </form>
   );
 }

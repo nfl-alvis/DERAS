@@ -2,7 +2,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronRight, FileCheck2, ImageOff, Search, SlidersHorizontal, Sparkles } from "lucide-react";
+import { ArrowRight, FileCheck2, ImageOff, Search, ShieldCheck } from "lucide-react";
 import type { Report, ZoneSnapshot } from "@/types/deras";
 import { issueLabel, relativeTime } from "./formatters";
 import styles from "./radar.module.css";
@@ -36,24 +36,11 @@ export default function ReportFeed({ reports, zones, onOpenReport }: ReportFeedP
 
   return (
     <section className={styles.feedPanel} aria-labelledby="report-feed-title">
-      <div className="flex flex-col gap-4 border-b border-slate-800/90 p-5 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <FileCheck2 size={18} className="text-cyan-300" aria-hidden="true" />
-            <h2 id="report-feed-title" className="font-bold text-white">Laporan Terverifikasi</h2>
-            <span className={styles.countBadge}>{verified.length}</span>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">Dokumentasi warga yang telah lolos validasi AI</p>
-        </div>
-        <label className={styles.searchBox}>
-          <Search size={16} aria-hidden="true" />
-          <span className="sr-only">Cari laporan atau wilayah</span>
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari laporan atau wilayah…" />
-          {query && <button type="button" onClick={() => setQuery("")} aria-label="Hapus pencarian">×</button>}
-        </label>
+      <div className={styles.sectionHeader}>
+        <div><div className={styles.sectionTitle}><FileCheck2 size={22} aria-hidden="true" /><h2 id="report-feed-title">Laporan terverifikasi</h2><span className={styles.sectionCount}>{verified.length}</span></div><p>Dokumentasi warga yang telah lolos validasi AI.</p></div>
+        <label className={styles.searchBox}><Search size={20} aria-hidden="true" /><span className={styles.srOnly}>Cari laporan atau wilayah</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari laporan atau wilayah" />{query && <button type="button" onClick={() => setQuery("")} aria-label="Hapus pencarian">Hapus</button>}</label>
       </div>
       <div className={styles.feedFilters} aria-label="Filter status laporan">
-        <SlidersHorizontal size={14} className="mr-1 text-slate-500" aria-hidden="true" />
         {(["aktif", "ditangani", "selesai", "semua"] as FeedFilter[]).map((status) => (
           <button key={status} type="button" aria-pressed={filter === status} className={filter === status ? styles.filterActive : ""} onClick={() => setFilter(status)}>
             {status === "semua" ? "Semua" : status.charAt(0).toUpperCase() + status.slice(1)}
@@ -67,21 +54,12 @@ export default function ReportFeed({ reports, zones, onOpenReport }: ReportFeedP
             const zone = report.zone_id ? zoneById.get(report.zone_id) : undefined;
             return (
               <button key={report.id} type="button" className={styles.reportCard} onClick={() => onOpenReport(report)}>
-                <div className={styles.reportThumbnailWrap}>
-                  <img src={report.image_url} alt="" loading="lazy" className={styles.reportThumbnail} />
-                  <span className={`${styles.statusPill} ${styles[`severity_${report.severity ?? "ringan"}`]}`}>{report.severity ?? "belum dinilai"}</span>
-                </div>
+                <div className={styles.reportThumbnailWrap}><img src={report.image_url} alt={`Dokumentasi ${issueLabel(report.issue_type).toLowerCase()}`} loading="lazy" className={styles.reportThumbnail} /><span className={`${styles.severityLabel} ${styles[`severity_${report.severity ?? "ringan"}`]}`}>{report.severity ?? "belum dinilai"}</span></div>
                 <div className={styles.reportCardBody}>
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-cyan-300">{zone?.name ?? "Titik terlapor"}</p>
-                    <span className="shrink-0 text-[10px] text-slate-500">{relativeTime(report.created_at)}</span>
-                  </div>
+                  <p className={styles.reportLocation}>{zone?.name ?? "Titik terlapor"}<time dateTime={report.created_at}>{relativeTime(report.created_at)}</time></p>
                   <h3>{issueLabel(report.issue_type)}</h3>
-                  <p>{report.ai_summary ?? report.description}</p>
-                  <div className={styles.reportCardFooter}>
-                    <span><Sparkles size={12} aria-hidden="true" /> AI {report.ai_confidence !== null ? `${Math.round(report.ai_confidence * 100)}%` : "terverifikasi"}</span>
-                    <span>Detail <ChevronRight size={13} aria-hidden="true" /></span>
-                  </div>
+                  <p className={styles.reportDescription}>{report.ai_summary ?? report.description}</p>
+                  <div className={styles.reportCardFooter}><span><ShieldCheck size={18} aria-hidden="true" />AI {report.ai_confidence !== null ? `${Math.round(report.ai_confidence * 100)}% yakin` : "terverifikasi"}</span><span>Lihat detail<ArrowRight size={18} aria-hidden="true" /></span></div>
                 </div>
               </button>
             );
@@ -89,7 +67,7 @@ export default function ReportFeed({ reports, zones, onOpenReport }: ReportFeedP
         </div>
       ) : (
         <div className={styles.emptyFeed}>
-          {query ? <Search size={28} aria-hidden="true" /> : <ImageOff size={28} aria-hidden="true" />}
+          {query ? <Search size={32} aria-hidden="true" /> : <ImageOff size={32} aria-hidden="true" />}
           <h3>{query ? "Tidak ada laporan yang cocok" : "Belum ada laporan pada status ini"}</h3>
           <p>{query ? "Coba kata kunci atau filter status yang berbeda." : "Laporan terverifikasi akan muncul otomatis di sini."}</p>
           {(query || filter !== "aktif") && <button type="button" onClick={() => { setQuery(""); setFilter("aktif"); }}>Tampilkan laporan aktif</button>}

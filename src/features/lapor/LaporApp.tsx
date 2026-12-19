@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Bell, Camera, CloudSun, FileClock, Home, MapPin, Plus, Waves, WifiOff } from "lucide-react";
+import Link from "next/link";
+import { Bell, Camera, FileClock, Home, Plus, Radar, Waves, WifiOff } from "lucide-react";
 import type { DashboardSnapshot, Report } from "@/types/deras";
 import { fetchOwnReports, fetchSnapshot } from "./api";
 import { HistoryView } from "./HistoryView";
@@ -16,8 +17,8 @@ const OWN_REPORTS_KEY = "deras.own-report-ids.v1";
 
 const tabContent: Record<Tab, { eyebrow: string; title: string; description: string }> = {
   beranda: { eyebrow: "PANTAU SEKITARMU", title: "Kenali risiko sebelum hujan.", description: "Informasi hiper-lokal untuk langkah yang lebih siap." },
-  lapor: { eyebrow: "LAPOR CEPAT", title: "Satu foto, perubahan nyata.", description: "Kirim kondisi drainase untuk diverifikasi AI." },
-  riwayat: { eyebrow: "JEJAK LAPORANMU", title: "Pantau tindak lanjut.", description: "Status laporan dari perangkat ini, langsung dari server." },
+  lapor: { eyebrow: "BUAT LAPORAN", title: "Laporkan kondisi saluran.", description: "Ambil foto, cek lokasi, lalu tambahkan keterangan singkat." },
+  riwayat: { eyebrow: "STATUS LAPORAN", title: "Pantau tindak lanjut.", description: "Lihat hasil verifikasi dan penanganan dari perangkat ini." },
 };
 
 function readOwnIds() {
@@ -132,7 +133,7 @@ export function LaporApp() {
     } else if (nextTab === "riwayat") {
       void refreshHistory();
     }
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   };
 
   const saveReportId = (id: string) => {
@@ -149,7 +150,7 @@ export function LaporApp() {
 
   const openNotifications = () => {
     setTab("beranda");
-    window.setTimeout(() => document.getElementById("notification-heading")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+    window.setTimeout(() => document.getElementById("notification-heading")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }), 50);
   };
 
   const currentContent = tabContent[tab];
@@ -162,7 +163,7 @@ export function LaporApp() {
             <span><strong>DERAS</strong><small>LAPOR</small></span>
           </button>
           <div className="lapor-header-actions">
-            <span className="lapor-malang-label"><MapPin size={15} /> Malang</span>
+            <Link className="lapor-radar-link" href="/dashboard" aria-label="Buka peta Radar DERAS"><Radar size={20} /><span>Radar</span></Link>
             <button className="lapor-bell-button" type="button" onClick={openNotifications} aria-label="Pengaturan notifikasi"><Bell size={20} /></button>
           </div>
         </div>
@@ -171,7 +172,6 @@ export function LaporApp() {
           <h1>{currentContent.title}</h1>
           <span>{currentContent.description}</span>
         </div>
-        <CloudSun className="lapor-header-weather" size={112} strokeWidth={1} aria-hidden="true" />
       </header>
 
       {!online ? <div className="lapor-offline-banner" role="status"><WifiOff size={18} /><span><strong>Kamu offline.</strong> Data tidak diperbarui dan unggah laporan membutuhkan internet.</span></div> : null}

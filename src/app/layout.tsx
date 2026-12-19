@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Outfit, Work_Sans } from "next/font/google";
-import Link from "next/link";
 import "./globals.css";
 
 const outfit = Outfit({ subsets: ["latin"], variable: "--font-outfit", display: "swap" });
@@ -24,11 +23,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="id">
       <body className={`${outfit.variable} ${workSans.variable}`}>
         {children}
-        <nav className="quick-launch" aria-label="Navigasi deras">
-          <Link href="/dashboard">Radar</Link>
-          <Link href="/app">Lapor</Link>
-          <Link href="/" aria-label="Beranda DERAS">Der</Link>
-        </nav>
       </body>
     </html>
   );
