@@ -1,0 +1,66 @@
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$containerName = "deras-db-test-$([guid]::NewGuid().ToString('N').Substring(0, 10))"
+$image = 'postgis/postgis:16-3.4'
+
+function Invoke-DbTestCommand {
+  param([string[]]$Arguments)
+  & docker @Arguments
+  if ($LASTEXITCODE -ne 0) {
+    throw "Docker command failed ($LASTEXITCODE): docker $($Arguments -join ' ')"
+  }
+}
+
+try {
+  Write-Host "Starting disposable DERAS database ($image)..."
+  Invoke-DbTestCommand -Arguments @(
+    'run', '--detach', '--name', $containerName,
+    '--env', 'POSTGRES_USER=postgres',
+    '--env', 'POSTGRES_PASSWORD=deras_test',
+    '--env', 'POSTGRES_DB=deras_test',
+    $image
+  ) | Out-Null
+
+  $ready = $false
+  for ($attempt = 1; $attempt -le 60; $attempt++) {
+    & docker exec $containerName pg_isready -U postgres -d deras_test 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+      $ready = $true
+      break
+    }
+    Start-Sleep -Seconds 1
+  }
+
+  if (-not $ready) {
+    & docker logs $containerName
+    throw 'PostgreSQL did not become ready within 60 seconds.'
+  }
+
+  $files = [ordered] @{
+    (Join-Path $root 'supabase/tests/00_test_bootstrap.sql') = '/tmp/00_test_bootstrap.sql'
+    (Join-Path $root 'supabase/migrations/202612190001_initial_schema.sql') = '/tmp/01_schema.sql'
+    (Join-Path $root 'supabase/seed.sql') = '/tmp/02_seed.sql'
+    (Join-Path $root 'supabase/tests/risk_logic.sql') = '/tmp/03_tests.sql'
+  }
+
+  foreach ($source in $files.Keys) {
+    Invoke-DbTestCommand -Arguments @('cp', $source, "${containerName}:$($files[$source])")
+  }
+
+  foreach ($sqlFile in $files.Values) {
+    Write-Host "Running $sqlFile"
+    Invoke-DbTestCommand -Arguments @(
+      'exec', $containerName,
+      'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'deras_test',
+      '-f', $sqlFile
+    )
+  }
+
+  Write-Host 'DERAS database validation completed successfully.' -ForegroundColor Green
+}
+finally {
+  & docker rm --force $containerName 2>$null | Out-Null
+}

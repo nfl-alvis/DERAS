@@ -1,0 +1,19 @@
+{
+  "name": "deras",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DERAS - Deteksi Risiko Air & Saluran",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "test:db": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-database.ps1",
+    "test:e2e": "playwright test",
+    "android:init": "cap add android",
+    "android:sync": "cap sync android",
+    "android:open": "cap open android"
+  }
+}

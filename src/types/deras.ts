@@ -1,0 +1,129 @@
+export type RiskStatus = "aman" | "waspada" | "siaga";
+export type Severity = "ringan" | "sedang" | "parah";
+export type IssueType = "drainase_tersumbat" | "genangan" | "sungai_meluap" | "tidak_valid";
+export type ReportStatus = "menunggu_verifikasi" | "aktif" | "ditangani" | "selesai" | "ditolak";
+export type VerificationStatus = "menunggu_verifikasi" | "verified" | "review_required" | "rejected";
+export type DataMode = "local" | "supabase";
+export type VerificationMode = "gemini" | "local-fallback";
+
+export interface ZoneSnapshot {
+  id: string;
+  name: string;
+  district: string;
+  city: string;
+  adm4_code: string;
+  lat: number;
+  lng: number;
+  radius_meters: number;
+  observed_weather_condition: string;
+  observed_rain_score: number;
+  effective_weather_condition: string;
+  effective_rain_score: number;
+  report_weight: number;
+  risk_score: number;
+  status: RiskStatus;
+  weather_source: string;
+  weather_observed_at: string | null;
+  weather_expires_at: string | null;
+  is_simulated: boolean;
+  simulation_started_at: string | null;
+  updated_at: string;
+}
+
+export interface Report {
+  id: string;
+  zone_id: string | null;
+  reporter_name: string;
+  lat: number;
+  lng: number;
+  image_url: string;
+  description: string;
+  verification_status: VerificationStatus;
+  ai_verified: boolean;
+  issue_type: IssueType;
+  severity: Severity | null;
+  ai_confidence: number | null;
+  ai_summary: string | null;
+  recommended_action: string | null;
+  rejection_reason?: string | null;
+  ai_model?: string | null;
+  verification_mode?: VerificationMode;
+  status: ReportStatus;
+  is_demo: boolean;
+  resolved_at?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface Alert {
+  id: string;
+  zone_id: string;
+  title: string;
+  message: string;
+  severity: "waspada" | "siaga";
+  risk_score: number;
+  triggered_by: "otomatis" | "simulasi";
+  created_at: string;
+  zone_name?: string;
+}
+
+export interface DashboardSnapshot {
+  zones: ZoneSnapshot[];
+  reports: Report[];
+  alerts: Alert[];
+  mode: DataMode;
+  updated_at: string;
+}
+
+export interface GeminiVerification {
+  is_valid: boolean;
+  issue_type: IssueType;
+  severity: Severity;
+  confidence: number;
+  summary: string;
+  recommended_action: string;
+  rejection_reason?: string;
+}
+
+export interface ReportResponse {
+  ok: boolean;
+  report: Report | null;
+  verification: GeminiVerification;
+  verification_mode: VerificationMode;
+  message: string;
+}
+
+export interface WeatherReading {
+  adm4: string;
+  condition: string;
+  rain_score: number;
+  temperature_c?: number;
+  humidity_percent?: number;
+  observed_at: string;
+  expires_at: string;
+  source: "bmkg" | "cache" | "fallback";
+  forecast_hours: number;
+}
+
+export interface SimulationRequest {
+  enabled: boolean;
+  zoneIds?: string[];
+}
+
+export interface SimulationResponse {
+  ok: boolean;
+  snapshot: DashboardSnapshot;
+  alertsTriggered: number;
+  message: string;
+}
+
+export interface ApiError {
+  error: string;
+  details?: string;
+}
+
+export const RISK_COLORS: Record<RiskStatus, string> = {
+  aman: "#10B981",
+  waspada: "#F59E0B",
+  siaga: "#EF4444",
+};
