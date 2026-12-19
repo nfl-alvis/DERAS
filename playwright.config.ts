@@ -15,7 +15,7 @@ export default defineConfig({
   reporter: "list",
   use: {
     baseURL,
-    channel: process.env.PLAYWRIGHT_CHANNEL || "msedge",
+    channel: process.env.PLAYWRIGHT_CHANNEL || "chrome",
     serviceWorkers: "block",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
@@ -25,9 +25,9 @@ export default defineConfig({
     { name: "mobile", use: { ...devices["Pixel 7"] } },
   ],
   webServer: {
-    command: `npm run dev -- --hostname 127.0.0.1 --port ${port}`,
+    command: `npm run start -- --hostname 127.0.0.1 --port ${port}`,
     url: baseURL,
-    reuseExistingServer: true,
+    reuseExistingServer: false,
     env: { DERAS_DATA_DIR: ".data-e2e", GEMINI_API_KEY: "" },
     timeout: 180_000,
   },

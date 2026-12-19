@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
-test.beforeAll(() => mkdirSync("test-results", { recursive: true }));
+test.beforeAll(() => mkdirSync("validation-screenshots", { recursive: true }));
 
 test("desktop Radar loads live map and executes extreme-rain simulation", async ({ page }) => {
   test.skip(test.info().project.name !== "desktop", "Desktop-only visual flow");
@@ -13,12 +13,12 @@ test("desktop Radar loads live map and executes extreme-rain simulation", async 
   await expect(page.getByText("Dinoyo", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Polling 4 detik")).toBeVisible();
   await expect(page.locator(".leaflet-container")).toBeVisible();
-  await page.screenshot({ path: "test-results/deras-radar-desktop.png", fullPage: true });
+  await page.screenshot({ path: "validation-screenshots/deras-radar-desktop.png", fullPage: true });
 
   await page.getByRole("button", { name: "Buka kontrol simulasi hujan lebat" }).click();
   await page.getByRole("button", { name: "Simulasi Hujan Lebat", exact: true }).click();
   await expect(page.getByText("Simulasi aktif", { exact: true })).toBeVisible();
-  await page.screenshot({ path: "test-results/deras-radar-simulasi.png", fullPage: true });
+  await page.screenshot({ path: "validation-screenshots/deras-radar-simulasi.png", fullPage: true });
 
   await page.getByRole("button", { name: "Reset Simulasi", exact: true }).click();
   await expect(page.getByRole("button", { name: "Buka kontrol simulasi hujan lebat" })).toHaveAttribute("aria-expanded", "false");
@@ -45,6 +45,7 @@ test("mobile Lapor submits camera/GPS report and shows verification history", as
     });
   });
 
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/app");
   await expect(page.getByRole("heading", { name: "Kenali risiko sebelum hujan." })).toBeVisible();
   await expect(page.getByText("Data demo lokal", { exact: false })).toBeVisible();
@@ -59,11 +60,11 @@ test("mobile Lapor submits camera/GPS report and shows verification history", as
 
   await expect(page.getByRole("heading", { name: "Laporan berhasil dikirim" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/penapisan memakai deskripsi, bukan analisis visual AI/i)).toBeVisible();
-  await page.screenshot({ path: "test-results/deras-lapor-verifikasi.png", fullPage: true });
+  await page.screenshot({ path: "validation-screenshots/deras-capture.png", fullPage: true });
 
   await page.getByRole("button", { name: /Lihat riwayat/ }).click();
   await expect(page.getByText("Selokan tersumbat sampah plastik dan sedimen parah pada pengujian UI mobile.")).toBeVisible();
-  await page.screenshot({ path: "test-results/deras-lapor-riwayat.png", fullPage: true });
+  await page.screenshot({ path: "validation-screenshots/deras-history.png", fullPage: true });
   expect(scriptErrors).toEqual([]);
 });
 
@@ -82,6 +83,7 @@ test("invalid GPS falls back to a safe manual pin without crashing Leaflet", asy
     });
   });
 
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/app");
   await page.getByRole("button", { name: /Lapor saluran atau genangan/ }).click();
   await expect(page.getByText("Koordinat GPS tidak valid. Ketuk peta untuk memilih titik laporan secara manual.")).toBeVisible();

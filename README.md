@@ -161,7 +161,7 @@ npm run build
 
 - Unit test memakai Node test melalui `tsx`; tidak memanggil layanan eksternal.
 - `test:db` membutuhkan Docker Desktop dan menjalankan PostGIS sementara, lalu membersihkannya. Kegagalan mencetak status/log container untuk diagnosis.
-- Playwright menjalankan API, foto, signed media, simulasi/reset, dashboard desktop, dan laporan GPS mobile. Service worker diblokir pada test fungsional agar tidak menyajikan aset lama; perilaku cache/offline PWA harus diuji terpisah di browser/perangkat. Default memakai **Microsoft Edge** yang terpasang; ubah `PLAYWRIGHT_CHANNEL` bila diperlukan.
+- `test:e2e` menjalankan build produksi, membuka server terisolasi di Chrome, lalu menguji API, foto, signed media, simulasi/reset, dashboard desktop, dan laporan GPS mobile. Atur `PLAYWRIGHT_PORT=3022` agar tidak berbenturan dengan development server. Service worker diblokir agar test fungsional tidak menyajikan aset lama; perilaku cache/offline PWA diuji terpisah. Desktop dan mobile dijalankan sebagai proses Playwright terpisah agar lifecycle Chrome antar-project tidak saling bertabrakan. Edge dapat dipilih eksplisit via `PLAYWRIGHT_CHANNEL=msedge`.
 - Hasil browser/screenshot berada di `test-results/` dan tidak disimpan ke Git.
 
 ## Batas demo
