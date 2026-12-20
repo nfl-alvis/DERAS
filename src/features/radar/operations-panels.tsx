@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo } from "react";
-import { ArrowRight, CheckCircle2, ChevronRight, CloudLightning, CloudRain, Droplets, MapPinned, Navigation, ShieldAlert } from "lucide-react";
-import { RISK_COLORS, type Report, type ZoneSnapshot } from "@/types/deras";
+import { useMemo, useState } from "react";
+import { ArrowRight, CheckCircle2, ChevronRight, CloudLightning, CloudRain, Droplets, LoaderCircle, MapPinned, Navigation, RefreshCw, ShieldAlert } from "lucide-react";
+import { RISK_COLORS, type Alert, type DashboardSnapshot, type Report, type ZoneSnapshot } from "@/types/deras";
 import { reportRiskWeight } from "@/lib/risk";
-import { formatTime, issueLabel, relativeTime, sourceLabel } from "./formatters";
+import { formatTime, issueLabel, readApiError, relativeTime, sourceLabel } from "./formatters";
 import styles from "./radar.module.css";
 
 const severityWeight = { parah: 3, sedang: 2, ringan: 1 } as const;
@@ -13,16 +13,52 @@ interface CurrentZoneRailProps {
   zone?: ZoneSnapshot;
   zones: ZoneSnapshot[];
   reports: Report[];
+  alerts?: Alert[];
   selectedZoneId: string | null;
   referenceTime: string;
   onSelectZone: (id: string) => void;
   onOpenReport: (report: Report) => void;
+  onSnapshot?: (snapshot: DashboardSnapshot) => void;
+  onAuthRequired?: () => void;
 }
 
-export function CurrentZoneRail({ zone, zones, reports, selectedZoneId, referenceTime, onSelectZone, onOpenReport }: CurrentZoneRailProps) {
+export function CurrentZoneRail({ zone, zones, reports, alerts = [], selectedZoneId, referenceTime, onSelectZone, onOpenReport, onSnapshot, onAuthRequired }: CurrentZoneRailProps) {
   const ordered = [...zones].sort((a, b) => b.risk_score - a.risk_score || a.name.localeCompare(b.name));
   const selectedIndex = ordered.findIndex((item) => item.id === selectedZoneId);
   const stale = zone?.weather_expires_at ? Date.parse(zone.weather_expires_at) < Date.parse(referenceTime) : false;
+  const zoneAlerts = useMemo(
+    () => (zone ? alerts.filter((alert) => alert.zone_id === zone.id).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 3) : []),
+    [alerts, zone],
+  );
+  const scaleMax = Math.max(10, zone?.risk_score ?? 10);
+  const [refreshingWeather, setRefreshingWeather] = useState(false);
+  const [weatherNote, setWeatherNote] = useState<string | null>(null);
+
+  const handleWeatherRefresh = async () => {
+    if (!zone || refreshingWeather) return;
+    setRefreshingWeather(true);
+    setWeatherNote(null);
+    try {
+      const response = await fetch("/api/weather/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ adm4: zone.adm4_code }),
+      });
+      if (response.status === 401) {
+        onAuthRequired?.();
+        throw new Error(await readApiError(response));
+      }
+      if (!response.ok) throw new Error(await readApiError(response));
+      const body = (await response.json()) as { ok?: boolean; snapshot?: DashboardSnapshot; readings?: Array<{ source: string }> };
+      if (body.snapshot) onSnapshot?.(body.snapshot);
+      const source = body.readings?.[0]?.source;
+      setWeatherNote(source === "fallback" ? "BMKG belum merespons, data fallback digunakan." : "Prakiraan BMKG diperbarui.");
+    } catch (reason) {
+      setWeatherNote(reason instanceof Error ? reason.message : "Gagal memperbarui cuaca BMKG.");
+    } finally {
+      setRefreshingWeather(false);
+    }
+  };
 
   return (
     <aside className={styles.zoneRail} aria-label="Detail zona dan operasi saat ini">
@@ -47,13 +83,45 @@ export function CurrentZoneRail({ zone, zones, reports, selectedZoneId, referenc
       )}
 
       {zone && <section className={styles.weatherDetail} aria-labelledby="weather-title">
-        <div className={styles.sectionTitle}><CloudRain size={20} aria-hidden="true" /><h2 id="weather-title">Cuaca mikro BMKG</h2>{zone.is_simulated ? <CloudLightning size={22} aria-hidden="true" /> : null}</div>
-        <p className={styles.weatherCondition}>{zone.effective_weather_condition}</p>
+        <div className={styles.weatherHeaderRow}>
+          <div className={styles.sectionTitle}><CloudRain size={20} aria-hidden="true" /><h2 id="weather-title">Cuaca mikro BMKG</h2></div>
+          <button type="button" className={styles.weatherRefreshBtn} onClick={() => void handleWeatherRefresh()} disabled={refreshingWeather} aria-label="Perbarui prakiraan BMKG untuk zona ini">
+            {refreshingWeather ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={14} aria-hidden="true" />}
+            <span>Perbarui</span>
+          </button>
+        </div>
+        {weatherNote && <p className={styles.weatherFeedback}>{weatherNote}</p>}
+        <p className={styles.weatherCondition}>{zone.is_simulated ? <CloudLightning size={18} style={{ display: "inline", marginRight: 6, verticalAlign: "-3px", color: "var(--radar-demo)" }} aria-hidden="true" /> : null}{zone.effective_weather_condition}</p>
         <div className={styles.weatherReadings}>
           <div><Droplets size={19} aria-hidden="true" /><span>Skor hujan</span><strong>{zone.effective_rain_score}<small> / 5</small></strong></div>
           <div><ShieldAlert size={19} aria-hidden="true" /><span>Bobot laporan</span><strong>+{zone.report_weight}</strong></div>
         </div>
         <p className={styles.weatherEquation}><span>Skor hujan {zone.effective_rain_score}</span><span aria-hidden="true">+</span><span>Bobot laporan {zone.report_weight}</span><span aria-hidden="true">=</span><strong>Risiko {zone.risk_score}</strong></p>
+        <div className={styles.contributionWrap} aria-label={`Komposisi risiko: hujan ${zone.effective_rain_score} dan laporan ${zone.report_weight}, ambang SIAGA 6`}>
+          <div className={styles.contributionBar}>
+            <span className={styles.contributionRain} style={{ width: `${(zone.effective_rain_score / scaleMax) * 100}%` }} title={`Hujan +${zone.effective_rain_score}`} />
+            <span className={styles.contributionReport} style={{ width: `${(zone.report_weight / scaleMax) * 100}%` }} title={`Laporan +${zone.report_weight}`} />
+            <i className={styles.contributionThreshold} style={{ left: `${(6 / scaleMax) * 100}%` }} aria-hidden="true" />
+          </div>
+          <div className={styles.contributionLegend}>
+            <span><i className={styles.legendRain} />Hujan</span>
+            <span><i className={styles.legendReport} />Laporan</span>
+            <span>Garis: SIAGA 6</span>
+          </div>
+        </div>
+        {zoneAlerts.length > 0 && (
+          <div className={styles.zoneAlertMini}>
+            <h3>Riwayat transisi zona</h3>
+            <ul>
+              {zoneAlerts.map((alert) => (
+                <li key={alert.id}>
+                  <span>{alert.triggered_by === "simulasi" ? "Simulasi" : "Otomatis"} · skor {alert.risk_score}</span>
+                  <time dateTime={alert.created_at}>{relativeTime(alert.created_at)}</time>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {zone.is_simulated && <p className={styles.observedWeather}>Pengamatan: {zone.observed_weather_condition} · hujan {zone.observed_rain_score}/5</p>}
         <dl className={styles.weatherMeta}>
           <div><dt>Sumber data</dt><dd className={stale ? styles.weatherStale : ""}>{stale ? "Cache kedaluwarsa" : sourceLabel(zone.weather_source)}</dd></div>

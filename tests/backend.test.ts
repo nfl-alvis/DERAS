@@ -7,8 +7,16 @@ import type { GeminiVerification, Report, ZoneSnapshot } from "../src/types/dera
 import { calculateZoneRisk, reportRiskWeight, statusForRisk } from "../src/lib/risk";
 import { localFallbackVerification, parseGeminiVerification } from "../src/lib/verification";
 import { MAX_REPORT_IMAGE_BYTES, validateImage } from "../src/lib/validation";
-import { selectNextThreeHourForecast } from "../src/lib/weather";
+import { clearWeatherCacheForTest, getBmkgWeather, selectNextThreeHourForecast } from "../src/lib/weather";
 import { LocalRepository } from "../src/lib/repository/local";
+import { normalizeSupabaseReportRow } from "../src/lib/repository/supabase";
+import { checkRateLimit, checkReportRateLimit, resetRateLimitsForTest } from "../src/lib/rate-limit";
+import { createOfficerSessionToken, isSameOriginRequest, verifyOfficerSessionToken } from "../src/lib/auth";
+import { redactReporterName, projectReportForViewer } from "../src/lib/privacy";
+import { reportsToCsv, reportsToGeoJson } from "../src/features/radar/export-data";
+import { GET as getAlertsRoute } from "../src/app/api/alerts/route";
+import { GET as getHealthRoute } from "../src/app/api/health/route";
+import { requireOfficerKey } from "../src/lib/api";
 import type { CreateReportInput } from "../src/lib/repository/types";
 import { createLocalMediaUrl, verifyLocalMediaSignature } from "../src/lib/local-media";
 import { autoDeliverNewSiagaAlerts } from "../src/lib/telegram";
@@ -129,6 +137,28 @@ test("BMKG parser: kondisi terburuk sampai +3 jam digunakan, +4 jam diabaikan", 
   assert.equal(selectNextThreeHourForecast({ data: [] }, now), null);
 });
 
+test("BMKG weather: reads BMKG_CACHE_MINUTES and uses safe rain_score=1 on outage fallback", async (t) => {
+  clearWeatherCacheForTest();
+  const prevMinutes = process.env.BMKG_CACHE_MINUTES;
+  process.env.BMKG_CACHE_MINUTES = "30";
+  t.after(() => {
+    clearWeatherCacheForTest();
+    if (prevMinutes === undefined) delete process.env.BMKG_CACHE_MINUTES;
+    else process.env.BMKG_CACHE_MINUTES = prevMinutes;
+  });
+  const now = new Date("2026-12-21T00:00:00.000Z");
+  const fallback = await getBmkgWeather("35.73.05.1011", {
+    now,
+    force: true,
+    fetchImplementation: async () => {
+      throw new Error("timeout");
+    },
+  });
+  assert.equal(fallback.source, "fallback");
+  assert.equal(fallback.rain_score, 1);
+  assert.equal(Date.parse(fallback.expires_at) - now.getTime(), 30 * 60_000);
+});
+
 test("local repository: dua instance konkuren persisten, snapshot langsung, alert transisi sekali", async (t) => {
   const directory = await temporaryDirectory(t);
   const first = new LocalRepository(directory);
@@ -215,6 +245,149 @@ test("local repository: rejected tidak publik/tidak berisiko dan media memerluka
   assert.equal(verifyLocalMediaSignature(rejected.id, url.searchParams.get("expires"), url.searchParams.get("signature"), "a-secure-local-test-secret"), true);
 });
 
+test("local repository: respects custom zone.radius_meters on risk recalc, updateZone, and deleteZone", async (t) => {
+  const directory = await temporaryDirectory(t);
+  const repository = new LocalRepository(directory);
+  const created = await repository.createZone({
+    name: "Zona Kecil",
+    district: "Sukun",
+    city: "Kota Malang",
+    adm4_code: "35.73.04.1099",
+    lat: -8.02,
+    lng: 112.61,
+    radius_meters: 300,
+  });
+  // Place a report ~500m north (outside 300m, inside 1000m)
+  await repository.createReport(createInput(-8.0155, 112.61));
+  const afterNarrow = (await repository.snapshot()).zones.find((z) => z.id === created.id);
+  assert.equal(afterNarrow?.report_weight, 0);
+
+  const widened = await repository.updateZone(created.id, { radius_meters: 800 });
+  assert.equal(widened?.radius_meters, 800);
+  assert.equal(widened?.report_weight, 3);
+
+  const deleted = await repository.deleteZone(created.id);
+  assert.equal(deleted, true);
+  assert.equal((await repository.snapshot()).zones.some((z) => z.id === created.id), false);
+});
+
+test("local repository: moderation queue approves/rejects review_required and deleteReport removes report", async (t) => {
+  const directory = await temporaryDirectory(t);
+  const repository = new LocalRepository(directory);
+  const pending = await repository.createReport({
+    ...createInput(-7.965, 112.625),
+    verificationStatus: "review_required",
+    verification: verification({ is_valid: true, confidence: 0.45 }),
+  });
+  assert.equal((await repository.listReviewReports()).some((r) => r.id === pending.id), true);
+  assert.equal((await repository.listReports()).some((r) => r.id === pending.id), false);
+
+  const approved = await repository.moderateReport(pending.id, {
+    action: "approve",
+    actor: "Petugas Uji",
+    issue_type: "genangan",
+    severity: "sedang",
+    note: "Valid setelah dicek",
+  });
+  assert.equal(approved?.verification_status, "verified");
+  assert.equal(approved?.status, "aktif");
+  assert.equal(approved?.issue_type, "genangan");
+  assert.equal(approved?.status_history?.[0]?.actor, "Petugas Uji");
+  assert.equal((await repository.listReports()).some((r) => r.id === pending.id), true);
+
+  assert.equal(await repository.deleteReport(pending.id), true);
+  assert.equal((await repository.listReports()).some((r) => r.id === pending.id), false);
+});
+
+test("supabase row normalization extracts verification_mode and strips ai_raw_response", () => {
+  const raw = {
+    ...report(),
+    ai_model: "gemini-2.5-flash",
+    ai_raw_response: { verification_mode: "gemini" },
+  };
+  const normalized = normalizeSupabaseReportRow(raw as never, [
+    { status: "ditangani", at: new Date().toISOString(), actor: "Raka", note: "Cek lokasi" },
+  ]);
+  assert.equal(normalized.verification_mode, "gemini");
+  assert.equal("ai_raw_response" in normalized, false);
+  assert.equal(normalized.status_history?.length, 1);
+});
+
+test("API routes: GET /api/alerts returns alerts (not reports) and /api/health responds ok", async (t) => {
+  const dir = await temporaryDirectory(t);
+  const prevDir = process.env.DERAS_DATA_DIR;
+  process.env.DERAS_DATA_DIR = dir;
+  t.after(() => {
+    if (prevDir === undefined) delete process.env.DERAS_DATA_DIR;
+    else process.env.DERAS_DATA_DIR = prevDir;
+  });
+
+  const alertsRes = await getAlertsRoute();
+  assert.equal(alertsRes.status, 200);
+  const alertsBody = await alertsRes.json() as Array<{ triggered_by?: string; issue_type?: string }>;
+  assert.ok(Array.isArray(alertsBody));
+  assert.ok(alertsBody.length >= 1);
+  assert.ok("triggered_by" in alertsBody[0]);
+  assert.equal("issue_type" in alertsBody[0], false);
+
+  const healthRes = await getHealthRoute();
+  assert.equal(healthRes.status, 200);
+  const health = await healthRes.json() as { ok: boolean; mode: string };
+  assert.equal(health.ok, true);
+  assert.equal(health.mode, "local");
+});
+
+test("auth & security: fail-closed in production, signed cookie session, CSRF, privacy, CSV escaping", async (t) => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevKey = process.env.OFFICER_API_KEY;
+  const prevAllow = process.env.ALLOW_UNAUTHENTICATED_DEMO;
+  t.after(() => {
+    Object.assign(process.env, { NODE_ENV: prevNodeEnv });
+    if (prevKey === undefined) delete process.env.OFFICER_API_KEY;
+    else process.env.OFFICER_API_KEY = prevKey;
+    if (prevAllow === undefined) delete process.env.ALLOW_UNAUTHENTICATED_DEMO;
+    else process.env.ALLOW_UNAUTHENTICATED_DEMO = prevAllow;
+  });
+
+  delete process.env.OFFICER_API_KEY;
+  delete process.env.ALLOW_UNAUTHENTICATED_DEMO;
+  Object.assign(process.env, { NODE_ENV: "production" });
+  const missing = requireOfficerKey(new Request("https://example.com/api/zones"), "mengelola zona");
+  assert.equal(missing?.status, 503);
+
+  process.env.OFFICER_API_KEY = "super-secret-officer-key-123";
+  const denied = requireOfficerKey(new Request("https://example.com/api/zones"), "mengelola zona");
+  assert.equal(denied?.status, 401);
+  const allowed = requireOfficerKey(
+    new Request("https://example.com/api/zones", { headers: { "x-officer-key": "super-secret-officer-key-123" } }),
+    "mengelola zona",
+  );
+  assert.equal(allowed, null);
+
+  const created = await createOfficerSessionToken({ sub: "u1", name: "Raka", role: "petugas", provider: "officer-key" });
+  assert.ok(created);
+  const verified = await verifyOfficerSessionToken(created.token);
+  assert.equal(verified?.name, "Raka");
+  assert.equal(await verifyOfficerSessionToken(`${created.token}tamper`), null);
+
+  const crossSite = new Request("https://deras.local/api/zones", {
+    method: "POST",
+    headers: { origin: "https://evil.example", host: "deras.local" },
+  });
+  assert.equal(isSameOriginRequest(crossSite), false);
+
+  assert.equal(redactReporterName("Budi Santoso"), "Budi S.");
+  assert.equal(redactReporterName("Relawan Dinoyo"), "Relawan Dinoyo");
+  assert.equal(projectReportForViewer(report({ reporter_name: "Ani Wijaya" }), false).reporter_name, "Ani W.");
+  assert.equal(projectReportForViewer(report({ reporter_name: "Ani Wijaya" }), true).reporter_name, "Ani Wijaya");
+
+  const csv = reportsToCsv([report({ description: "=CMD|' /C calc'!A0" })], [zone]);
+  assert.match(csv, /"'=CMD/);
+  const geo = JSON.parse(reportsToGeoJson([report()], [zone])) as { type: string; features: unknown[] };
+  assert.equal(geo.type, "FeatureCollection");
+  assert.equal(geo.features.length, 1);
+});
+
 test("automatic Telegram: SIAGA simulasi baru terkirim berlabel, idempoten, dan reset tidak mengirim", async (t) => {
   const directory = await temporaryDirectory(t);
   const previousToken = process.env.TELEGRAM_BOT_TOKEN;
@@ -244,7 +417,7 @@ test("automatic Telegram: SIAGA simulasi baru terkirim berlabel, idempoten, dan 
   assert.match(calls[0].url, /mock-bot-token/);
   const payload = JSON.parse(calls[0].body) as { chat_id: string; text: string };
   assert.equal(payload.chat_id, "-100-malang-demo");
-  assert.match(payload.text, /SIMULASI DEMO — BUKAN KEADAAN DARURAT AKTUAL/);
+  assert.match(payload.text, /SIMULASI DEMO: BUKAN KEADAAN DARURAT AKTUAL/);
   const duplicate = await autoDeliverNewSiagaAlerts(repository, before, after, mockedFetch);
   assert.equal(duplicate[0].duplicate, true);
   assert.equal(calls.length, 1);
@@ -300,6 +473,40 @@ test("local repository: repeated concurrent lock churn preserves all reads", asy
   }
 });
 
+test("local repository: updateReportStatus recalculates zone risk and handles invalid ids", async (t) => {
+  const dir = await temporaryDirectory(t);
+  const repository = new LocalRepository(dir);
+  const before = await repository.snapshot();
+  const dinoyo = before.zones.find((zone) => zone.name === "Dinoyo");
+  assert.ok(dinoyo);
+  const activeInDinoyo = before.reports.find((item) => item.zone_id === dinoyo.id && item.status === "aktif");
+  assert.ok(activeInDinoyo);
+  const weightBefore = dinoyo.report_weight;
+  assert.ok(weightBefore > 0);
+
+  const missing = await repository.updateReportStatus("00000000-0000-4000-8000-000000000099", "selesai");
+  assert.equal(missing, null);
+
+  const resolved = await repository.updateReportStatus(activeInDinoyo.id, "selesai");
+  assert.ok(resolved);
+  assert.equal(resolved.status, "selesai");
+  assert.ok(resolved.resolved_at);
+
+  const afterResolved = await repository.snapshot();
+  const dinoyoAfter = afterResolved.zones.find((zone) => zone.id === dinoyo.id);
+  assert.ok(dinoyoAfter);
+  assert.ok(dinoyoAfter.report_weight < weightBefore);
+
+  const reopened = await repository.updateReportStatus(activeInDinoyo.id, "ditangani");
+  assert.ok(reopened);
+  assert.equal(reopened.status, "ditangani");
+  assert.equal(reopened.resolved_at, null);
+  const afterReopen = await repository.snapshot();
+  const dinoyoReopen = afterReopen.zones.find((zone) => zone.id === dinoyo.id);
+  assert.ok(dinoyoReopen);
+  assert.equal(dinoyoReopen.report_weight, weightBefore);
+});
+
 test("automatic Telegram: timeout tercatat failed tanpa melempar error ke respons utama", async (t) => {
   const directory = await temporaryDirectory(t);
   const previousToken = process.env.TELEGRAM_BOT_TOKEN;
@@ -330,4 +537,94 @@ test("automatic Telegram: timeout tercatat failed tanpa melempar error ke respon
   assert.equal(state.deliveries[0].status, "failed");
   assert.equal(state.deliveries[0].last_error, "Batas waktu Telegram terlampaui.");
   assert.equal(state.deliveries[0].attempt_count, 1);
+});
+
+test("rate-limit: allows up to max, isolates namespaces, blocks with retryAfterSeconds, and recovers", () => {
+  resetRateLimitsForTest();
+  const base = 1_000_000;
+  assert.equal(checkReportRateLimit("ip-1", { max: 2, windowMs: 1000, now: base }).allowed, true);
+  assert.equal(checkReportRateLimit("ip-1", { max: 2, windowMs: 1000, now: base + 100 }).allowed, true);
+  const blocked = checkReportRateLimit("ip-1", { max: 2, windowMs: 1000, now: base + 200 });
+  assert.equal(blocked.allowed, false);
+  assert.equal(blocked.remaining, 0);
+  assert.ok(blocked.retryAfterSeconds >= 1);
+  assert.equal(checkRateLimit("weather-refresh", "ip-1", { max: 1, windowMs: 1000, now: base + 200 }).allowed, true);
+  assert.equal(checkReportRateLimit("ip-2", { max: 2, windowMs: 1000, now: base + 200 }).allowed, true);
+  const recovered = checkReportRateLimit("ip-1", { max: 2, windowMs: 1000, now: base + 1001 });
+  assert.equal(recovered.allowed, true);
+  resetRateLimitsForTest();
+});
+
+test("local repository: findNearbyDuplicate matches same issue within 30m and ignores distant/resolved/other", async (t) => {
+  const dir = await temporaryDirectory(t);
+  const repository = new LocalRepository(dir);
+  const created = await repository.createReport(createInput(-7.96, 112.62));
+
+  const exactMatch = await repository.findNearbyDuplicate(-7.9601, 112.62005, "drainase_tersumbat", 10, 30);
+  assert.equal(exactMatch?.id, created.id);
+
+  const differentIssue = await repository.findNearbyDuplicate(-7.9601, 112.62005, "genangan", 10, 30);
+  assert.equal(differentIssue, null);
+
+  const farAway = await repository.findNearbyDuplicate(-7.965, 112.62, "drainase_tersumbat", 10, 30);
+  assert.equal(farAway, null);
+
+  await repository.updateReportStatus(created.id, "selesai", "sudah dibersihkan", "petugas-uji");
+  const afterResolve = await repository.findNearbyDuplicate(-7.9601, 112.62005, "drainase_tersumbat", 10, 30);
+  assert.equal(afterResolve, null);
+});
+
+test("local repository: updateReportStatus records status_history with note and actor", async (t) => {
+  const dir = await temporaryDirectory(t);
+  const repository = new LocalRepository(dir);
+  const created = await repository.createReport(createInput(-7.961, 112.621));
+
+  const first = await repository.updateReportStatus(created.id, "ditangani", "Tim menuju lokasi", "petugas-a");
+  assert.ok(first?.status_history);
+  assert.equal(first.status_history.length, 1);
+  assert.equal(first.status_history[0].status, "ditangani");
+  assert.equal(first.status_history[0].actor, "petugas-a");
+  assert.equal(first.status_history[0].note, "Tim menuju lokasi");
+
+  const second = await repository.updateReportStatus(created.id, "selesai", "Sumbatan terangkat", "petugas-b");
+  assert.ok(second?.status_history);
+  assert.equal(second.status_history.length, 2);
+  assert.equal(second.status_history[1].status, "selesai");
+  assert.equal(second.status_history[1].actor, "petugas-b");
+  assert.equal(second.status_history[1].note, "Sumbatan terangkat");
+});
+
+test("local repository: createZone persists zone, computes initial risk, and rejects duplicate adm4", async (t) => {
+  const dir = await temporaryDirectory(t);
+  const repository = new LocalRepository(dir);
+  const created = await repository.createZone({
+    name: "Tlogomas",
+    district: "Lowokwaru",
+    city: "Kota Malang",
+    adm4_code: "35.73.05.1099",
+    lat: -7.934,
+    lng: 112.603,
+    radius_meters: 1000,
+  });
+  assert.equal(created.name, "Tlogomas");
+  assert.equal(created.adm4_code, "35.73.05.1099");
+  assert.equal(created.status, "aman");
+  assert.equal(created.risk_score, 1);
+
+  const snapshot = await repository.snapshot();
+  assert.equal(snapshot.zones.length, 7);
+  assert.ok(snapshot.zones.some((zone) => zone.id === created.id));
+
+  await assert.rejects(
+    () =>
+      repository.createZone({
+        name: "Duplikat",
+        district: "Lowokwaru",
+        city: "Kota Malang",
+        adm4_code: "35.73.05.1099",
+        lat: -7.935,
+        lng: 112.604,
+      }),
+    /DUPLICATE_ADM4/,
+  );
 });

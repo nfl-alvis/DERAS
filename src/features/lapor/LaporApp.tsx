@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Bell, Camera, FileClock, Home, Plus, Radar, Waves, WifiOff } from "lucide-react";
+import { Bell, Camera, FileClock, Home, LoaderCircle, PencilLine, Plus, Radar, Send, Trash2, Waves, WifiOff } from "lucide-react";
 import type { DashboardSnapshot, Report } from "@/types/deras";
-import { fetchOwnReports, fetchSnapshot } from "./api";
+import { fetchOwnReports, fetchSnapshot, submitReport } from "./api";
+import { formatCoordinate, formatDateTime, formatFileSize } from "./format";
 import { HistoryView } from "./HistoryView";
 import { HomeView } from "./HomeView";
+import { listDrafts, removeDraft, type OfflineReportDraft } from "./offline-queue";
 import { ReportForm } from "./ReportForm";
 import { useGeolocation } from "./use-geolocation";
 import { usePwa } from "./use-pwa";
@@ -14,12 +16,20 @@ import { usePwa } from "./use-pwa";
 type Tab = "beranda" | "lapor" | "riwayat";
 
 const OWN_REPORTS_KEY = "deras.own-report-ids.v1";
+const OWN_STATUSES_KEY = "deras.own-report-statuses.v1";
 
 const tabContent: Record<Tab, { eyebrow: string; title: string; description: string }> = {
   beranda: { eyebrow: "PANTAU SEKITARMU", title: "Kenali risiko sebelum hujan.", description: "Informasi hiper-lokal untuk langkah yang lebih siap." },
   lapor: { eyebrow: "BUAT LAPORAN", title: "Laporkan kondisi saluran.", description: "Ambil foto, cek lokasi, lalu tambahkan keterangan singkat." },
   riwayat: { eyebrow: "STATUS LAPORAN", title: "Pantau tindak lanjut.", description: "Lihat hasil verifikasi dan penanganan dari perangkat ini." },
 };
+
+function DraftThumbnail({ blob, alt }: { blob: Blob; alt: string }) {
+  const url = useMemo(() => URL.createObjectURL(blob), [blob]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className="lapor-draft-thumb" src={url} alt={alt} />;
+}
 
 function readOwnIds() {
   if (typeof window === "undefined") return [];
@@ -28,6 +38,27 @@ function readOwnIds() {
     return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
   } catch {
     return [];
+  }
+}
+
+function readStatusMap(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(OWN_STATUSES_KEY) ?? "{}");
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+    return Object.fromEntries(
+      Object.entries(raw).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function writeStatusMap(map: Record<string, string>) {
+  try {
+    localStorage.setItem(OWN_STATUSES_KEY, JSON.stringify(map));
+  } catch {
+    // Abaikan bila penyimpanan lokal dibatasi mode privat.
   }
 }
 
@@ -58,6 +89,10 @@ export function LaporApp() {
   const [historyReports, setHistoryReports] = useState<Report[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<OfflineReportDraft[]>([]);
+  const [editingDraft, setEditingDraft] = useState<OfflineReportDraft | null>(null);
+  const [draftBusyId, setDraftBusyId] = useState<string | null>(null);
+  const [draftFeedback, setDraftFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const snapshotRequest = useRef(0);
   const historyRequest = useRef(0);
   const geolocation = useGeolocation();
@@ -109,22 +144,68 @@ export function LaporApp() {
     }
   }, []);
 
-  useEffect(() => {
-    const onOnline = () => void refreshSnapshot();
-    window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
-  }, [refreshSnapshot]);
+  const refreshDrafts = useCallback(async () => {
+    const items = await listDrafts();
+    setDrafts(items);
+  }, []);
+
+  const checkOwnStatusChanges = useCallback(async () => {
+    const ids = readOwnIds();
+    if (ids.length === 0 || !navigator.onLine) return;
+    try {
+      const reports = await fetchOwnReports();
+      const previous = readStatusMap();
+      const nextMap: Record<string, string> = { ...previous };
+      const canNotify = typeof Notification !== "undefined" && Notification.permission === "granted";
+
+      for (const report of reports) {
+        if (!ids.includes(report.id)) continue;
+        const oldStatus = previous[report.id];
+        if (oldStatus && oldStatus !== report.status && canNotify) {
+          try {
+            new Notification("Pembaruan status laporan DERAS", {
+              body: `Laporan "${report.description.slice(0, 60)}" berubah dari ${oldStatus} menjadi ${report.status}.`,
+              tag: `deras-status-${report.id}-${report.status}`,
+            });
+          } catch {
+            // Sebagian peramban seluler membatasi konstruktor Notification tanpa SW.
+          }
+        }
+        nextMap[report.id] = report.status;
+      }
+      writeStatusMap(nextMap);
+    } catch {
+      // Lewati kegagalan sementara saat polling status.
+    }
+  }, []);
 
   useEffect(() => {
-    const initialRequest = window.setTimeout(() => void refreshSnapshot(), 0);
+    const onOnline = () => {
+      void refreshSnapshot();
+      void refreshDrafts();
+      void checkOwnStatusChanges();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [checkOwnStatusChanges, refreshDrafts, refreshSnapshot]);
+
+  useEffect(() => {
+    const initialRequest = window.setTimeout(() => {
+      void refreshSnapshot();
+      void refreshDrafts();
+      void checkOwnStatusChanges();
+    }, 0);
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible" && navigator.onLine) void refreshSnapshot();
+      if (document.visibilityState === "visible" && navigator.onLine) {
+        void refreshSnapshot();
+        void checkOwnStatusChanges();
+      }
     }, 30_000);
     return () => {
       window.clearTimeout(initialRequest);
       window.clearInterval(interval);
     };
-  }, [refreshSnapshot]);
+  }, [checkOwnStatusChanges, refreshDrafts, refreshSnapshot]);
 
   const selectTab = (nextTab: Tab) => {
     setTab(nextTab);
@@ -146,6 +227,48 @@ export function LaporApp() {
       }
       return next;
     });
+  };
+
+  const retryDraft = async (draft: OfflineReportDraft) => {
+    if (draftBusyId) return;
+    setDraftBusyId(draft.id);
+    setDraftFeedback(null);
+    const formData = new FormData();
+    formData.append("image", draft.blob, draft.name || "draf-laporan.jpg");
+    formData.append("lat", String(draft.lat));
+    formData.append("lng", String(draft.lng));
+    formData.append("description", draft.description);
+    if (draft.reporterName) formData.append("reporter_name", draft.reporterName);
+    try {
+      const response = await submitReport(formData, {
+        onProgress: () => undefined,
+        onVerifying: () => undefined,
+      });
+      if (response.report?.id) saveReportId(response.report.id);
+      await removeDraft(draft.id);
+      await refreshDrafts();
+      void refreshHistory();
+      setDraftFeedback({ kind: "ok", text: "Draf berhasil dikirim dan masuk ke Riwayat." });
+    } catch (error) {
+      setDraftFeedback({
+        kind: "error",
+        text: error instanceof Error ? error.message : "Draf belum berhasil dikirim. Pastikan internet aktif.",
+      });
+    } finally {
+      setDraftBusyId(null);
+    }
+  };
+
+  const deleteDraft = async (id: string) => {
+    if (draftBusyId) return;
+    setDraftBusyId(id);
+    setDraftFeedback(null);
+    try {
+      await removeDraft(id);
+      await refreshDrafts();
+    } finally {
+      setDraftBusyId(null);
+    }
   };
 
   const openNotifications = () => {
@@ -174,7 +297,7 @@ export function LaporApp() {
         </div>
       </header>
 
-      {!online ? <div className="lapor-offline-banner" role="status"><WifiOff size={18} /><span><strong>Kamu offline.</strong> Data tidak diperbarui dan unggah laporan membutuhkan internet.</span></div> : null}
+      {!online ? <div className="lapor-offline-banner" role="status"><WifiOff size={18} /><span><strong>Kamu offline.</strong> Data tidak diperbarui. Simpan laporan sebagai draf lokal untuk dikirim ulang saat koneksi kembali.</span></div> : null}
 
       <main className={`lapor-content lapor-content-${tab}`} id="konten-lapor">
         <section id="view-beranda" aria-label="Beranda" hidden={tab !== "beranda"}>
@@ -183,7 +306,53 @@ export function LaporApp() {
           ) : null}
         </section>
         <section id="view-lapor" aria-label="Buat laporan" hidden={tab !== "lapor"}>
-          <ReportForm geolocation={geolocation} onSaved={saveReportId} onHistory={() => selectTab("riwayat")} />
+          {drafts.length > 0 ? (
+            <div className="lapor-drafts-panel" aria-live="polite">
+              <div className="lapor-drafts-header">
+                <strong>Draf offline tersimpan ({drafts.length})</strong>
+                <span>Draf lokal di perangkat ini. Kirim ulang atau muat ke formulir saat koneksi kembali aktif.</span>
+              </div>
+              {draftFeedback ? (
+                <p className={draftFeedback.kind === "ok" ? "lapor-draft-feedback" : "lapor-draft-feedback-error"} role="status">
+                  {draftFeedback.text}
+                </p>
+              ) : null}
+              <ul className="lapor-draft-list">
+                {drafts.map((draft) => (
+                  <li key={draft.id} className="lapor-draft-item">
+                    <DraftThumbnail blob={draft.blob} alt="Thumbnail draf laporan" />
+                    <div>
+                      <p>{draft.description}</p>
+                      <small>
+                        {formatDateTime(draft.createdAt)} · {formatCoordinate(draft.lat)}, {formatCoordinate(draft.lng)} · {formatFileSize(draft.blob.size)}
+                      </small>
+                    </div>
+                    <div className="lapor-draft-actions">
+                      <button type="button" onClick={() => setEditingDraft(draft)} disabled={draftBusyId !== null} aria-label="Muat draf ke formulir">
+                        <PencilLine size={15} aria-hidden="true" />
+                      </button>
+                      <button type="button" onClick={() => void retryDraft(draft)} disabled={!online || draftBusyId !== null}>
+                        {draftBusyId === draft.id ? <LoaderCircle className="lapor-spin" size={15} aria-hidden="true" /> : <Send size={15} aria-hidden="true" />}
+                        <span>Kirim</span>
+                      </button>
+                      <button type="button" className="lapor-draft-delete" onClick={() => void deleteDraft(draft.id)} disabled={draftBusyId !== null} aria-label="Hapus draf">
+                        <Trash2 size={15} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <ReportForm
+            geolocation={geolocation}
+            online={online}
+            initialDraft={editingDraft}
+            onDraftLoaded={() => setEditingDraft(null)}
+            onSaved={saveReportId}
+            onDraftSaved={() => void refreshDrafts()}
+            onHistory={() => selectTab("riwayat")}
+          />
         </section>
         <section id="view-riwayat" aria-label="Riwayat laporan" hidden={tab !== "riwayat"}>
           {tab === "riwayat" ? (

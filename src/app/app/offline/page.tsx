@@ -10,19 +10,24 @@ export const metadata: Metadata = {
 
 export default function OfflinePage() {
   return (
-    <main className="lapor-shell" style={{ display: "grid", minHeight: "100dvh", placeItems: "center", padding: "24px" }}>
-      <section className="lapor-result" style={{ width: "100%", textAlign: "center" }}>
-        <span className="lapor-brand" style={{ justifyContent: "center", color: "#0b514c", marginBottom: "24px" }}>
+    <main className="lapor-shell lapor-offline-page">
+      <section className="lapor-result lapor-offline-panel">
+        <span className="lapor-brand">
           <span className="lapor-brand-mark"><Waves size={25} /></span>
-          <span><strong>DERAS</strong><small style={{ color: "#0f766e", borderColor: "#b8dad1" }}>LAPOR</small></span>
+          <span><strong>DERAS</strong><small>LAPOR</small></span>
         </span>
-        <CloudOff size={45} style={{ margin: "0 auto", color: "#63877d" }} aria-hidden="true" />
-        <h1 style={{ margin: "16px 0 8px", fontSize: "25px" }}>Kamu sedang offline</h1>
-        <p className="lapor-result-message" style={{ margin: "0 auto 20px", maxWidth: "360px" }}>
-          DERAS tidak dapat mengambil status risiko atau mengirim foto sekarang. Laporan tidak disimpan dalam antrean dan tidak akan terkirim otomatis.
+        <CloudOff size={44} className="lapor-offline-icon" aria-hidden="true" />
+        <h1>Kamu sedang offline</h1>
+        <p className="lapor-result-message">
+          DERAS tidak dapat mengambil status risiko atau mengirim foto sekarang. Jika halaman utama Lapor sudah ter-cache, laporan dapat disimpan sebagai draf lokal di perangkat dan dikirim ulang manual saat online.
         </p>
-        <p className="lapor-safety-note" style={{ textAlign: "left" }}><Wifi size={20} /><span>Aktifkan data seluler atau Wi-Fi, lalu kembali ke aplikasi. Isian yang belum dikirim dapat hilang saat halaman dimuat ulang.</span></p>
-        <Link className="lapor-button lapor-button-primary" href="/app" style={{ marginTop: "18px", textDecoration: "none" }}>Coba buka DERAS lagi</Link>
+        <p className="lapor-safety-note">
+          <Wifi size={20} aria-hidden="true" />
+          <span>Aktifkan data seluler atau Wi-Fi lalu buka ulang DERAS Lapor. Tidak ada unggah otomatis di latar belakang.</span>
+        </p>
+        <Link className="lapor-button lapor-button-primary" href="/app">
+          Coba buka DERAS lagi
+        </Link>
       </section>
     </main>
   );

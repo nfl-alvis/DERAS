@@ -1,4 +1,5 @@
-import { json, requireDemoKey, serverError } from "@/lib/api";
+import { json, serverError } from "@/lib/api";
+import { requireDemoOrOfficer } from "@/lib/auth";
 import { getRepository } from "@/lib/repository";
 import { autoDeliverAfterMutation, captureTelegramAlertBaseline } from "@/lib/telegram";
 import type { SimulationRequest, SimulationResponse } from "@/types/deras";
@@ -11,7 +12,7 @@ function validZoneIds(value: unknown): value is string[] | undefined {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  const unauthorized = requireDemoKey(request);
+  const unauthorized = await requireDemoOrOfficer(request);
   if (unauthorized) return unauthorized;
   try {
     const body = await request.json() as Partial<SimulationRequest>;

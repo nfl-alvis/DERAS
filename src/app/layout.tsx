@@ -6,6 +6,7 @@ const outfit = Outfit({ subsets: ["latin"], variable: "--font-outfit", display: 
 const workSans = Work_Sans({ subsets: ["latin"], variable: "--font-work-sans", display: "swap" });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
   title: { default: "DERAS", template: "%s · DERAS" },
   description: "Radar Drainase & Peringatan Dini Banjir Hiper-Lokal Berbasis AI.",
   applicationName: "DERAS",
@@ -16,7 +17,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#0284c7",
+  themeColor: "#0b1012",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

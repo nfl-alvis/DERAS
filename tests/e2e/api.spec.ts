@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import type { ReportResponse, SimulationResponse } from "../../src/types/deras";
+import type { CreateZoneResponse, ReportResponse, SimulationResponse } from "../../src/types/deras";
 
 const LOWOKWARU = {
   lat: -7.9534,
@@ -8,30 +8,88 @@ const LOWOKWARU = {
   adm4: "35.73.05.1011",
 };
 
-test("local API: report → signed media → simulation → alert → reset", async ({ request }) => {
+test("local API: report, duplicate 409, alerts, health, zone CRUD, signed media, simulation, reset", async ({ request }) => {
   test.skip(test.info().project.name !== "desktop", "Contract flow runs once against isolated server state");
-  const reportResponse = await request.post("/api/reports", {
-    multipart: {
-      image: {
-        name: "drainase-e2e.jpg",
-        mimeType: "image/jpeg",
-        buffer: readFileSync("public/seed/reports/drainase-tersumbat.jpg"),
-      },
-      lat: String(LOWOKWARU.lat),
-      lng: String(LOWOKWARU.lng),
-      description: "Selokan tersumbat sampah plastik dengan sedimen sedang sehingga aliran tertahan.",
-      reporter_name: "Pengujian E2E DERAS",
+
+  const healthRes = await request.get("/api/health");
+  expect(healthRes.ok()).toBeTruthy();
+  expect((await healthRes.json()).ok).toBe(true);
+
+  const alertsRes = await request.get("/api/alerts");
+  expect(alertsRes.ok()).toBeTruthy();
+  const initialAlerts = await alertsRes.json() as Array<{ triggered_by?: string; issue_type?: string }>;
+  expect(Array.isArray(initialAlerts)).toBe(true);
+  expect(initialAlerts.length).toBeGreaterThan(0);
+  expect(initialAlerts[0].triggered_by).toBeTruthy();
+  expect(initialAlerts[0].issue_type).toBeUndefined();
+
+  const multipart = {
+    image: {
+      name: "drainase-e2e.jpg",
+      mimeType: "image/jpeg",
+      buffer: readFileSync("public/seed/reports/drainase-tersumbat.jpg"),
     },
-  });
+    lat: String(LOWOKWARU.lat),
+    lng: String(LOWOKWARU.lng),
+    description: "Selokan tersumbat sampah plastik dengan sedimen sedang sehingga aliran tertahan.",
+    reporter_name: "Budi Santoso",
+  };
+
+  const reportResponse = await request.post("/api/reports", { multipart });
   expect(reportResponse.status()).toBe(201);
   const submitted = await reportResponse.json() as ReportResponse;
   expect(submitted.ok).toBe(true);
   expect(submitted.report?.id).toBeTruthy();
   expect(submitted.report?.verification_mode).toBe("local-fallback");
 
+  // Duplicate submission within 10m / 10min should return 409
+  const duplicateResponse = await request.post("/api/reports", { multipart });
+  expect(duplicateResponse.status()).toBe(409);
+
+  // Public GET /api/reports redacts personal reporter name
+  const publicReportsRes = await request.get("/api/reports");
+  const publicReports = await publicReportsRes.json() as Array<{ id: string; reporter_name: string }>;
+  const createdPublic = publicReports.find((r) => r.id === submitted.report!.id);
+  expect(createdPublic?.reporter_name).toBe("Budi S.");
+
+  // Officer demo login sets HttpOnly cookie and unlocks full name + audit trail actor
+  const loginRes = await request.post("/api/auth/login", {
+    data: { mode: "demo", name: "Petugas E2E" },
+  });
+  expect(loginRes.ok()).toBeTruthy();
+  const patchRes = await request.patch(`/api/reports/${submitted.report!.id}`, {
+    data: { status: "ditangani", note: "Tim sedang mengecek lokasi" },
+  });
+  expect(patchRes.ok()).toBeTruthy();
+  const patched = await patchRes.json();
+  expect(patched.report.status_history[0].actor).toBe("Petugas E2E");
+  expect(patched.report.status_history[0].note).toBe("Tim sedang mengecek lokasi");
+
+  // Zone CRUD
+  const createZoneRes = await request.post("/api/zones", {
+    data: {
+      name: "Zona Uji E2E",
+      district: "Klojen",
+      city: "Kota Malang",
+      adm4_code: "35.73.02.1099",
+      lat: -7.977,
+      lng: 112.633,
+      radius_meters: 500,
+    },
+  });
+  expect(createZoneRes.status()).toBe(201);
+  const createdZone = (await createZoneRes.json()) as CreateZoneResponse;
+  const patchZoneRes = await request.patch(`/api/zones/${createdZone.zone.id}`, {
+    data: { radius_meters: 750 },
+  });
+  expect(patchZoneRes.ok()).toBeTruthy();
+  const deleteZoneRes = await request.delete(`/api/zones/${createdZone.zone.id}`);
+  expect(deleteZoneRes.ok()).toBeTruthy();
+
   const mediaResponse = await request.get(submitted.report!.image_url);
   expect(mediaResponse.ok()).toBeTruthy();
   expect(mediaResponse.headers()["content-type"]).toContain("image/jpeg");
+  expect(mediaResponse.headers()["x-content-type-options"]).toBe("nosniff");
 
   const snapshotResponse = await request.get("/api/snapshot");
   expect(snapshotResponse.ok()).toBeTruthy();
@@ -59,6 +117,12 @@ test("local API: report → signed media → simulation → alert → reset", as
   const resetZone = reset.snapshot.zones.find((zone) => zone.id === target.id);
   expect(resetZone?.is_simulated).toBe(false);
   expect(resetZone?.effective_rain_score).toBe(resetZone?.observed_rain_score);
+
+  const logoutRes = await request.post("/api/auth/logout");
+  expect(logoutRes.ok()).toBeTruthy();
+
+  const notFoundRes = await request.get("/halaman-tidak-ada-e2e");
+  expect(notFoundRes.status()).toBe(404);
 });
 
 test("local API: invalid upload is rejected without creating a public report", async ({ request }) => {

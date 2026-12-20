@@ -30,7 +30,7 @@ export default defineConfig({
     command: `npm run start -- --hostname 127.0.0.1 --port ${port}`,
     url: baseURL,
     reuseExistingServer: false,
-    env: { DERAS_DATA_DIR: process.env.DERAS_TEST_DATA_DIR || ".data-e2e", GEMINI_API_KEY: "", TELEGRAM_BOT_TOKEN: "", TELEGRAM_CHAT_ID: "" },
+    env: { DERAS_DATA_DIR: process.env.DERAS_TEST_DATA_DIR || ".data-e2e", ALLOW_UNAUTHENTICATED_DEMO: "true", GEMINI_API_KEY: "", TELEGRAM_BOT_TOKEN: "", TELEGRAM_CHAT_ID: "" },
     timeout: 180_000,
   },
 });

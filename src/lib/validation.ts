@@ -1,4 +1,6 @@
 export const MAX_REPORT_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_REPORT_DESCRIPTION_LENGTH = 1000;
+export const MAX_REPORTER_NAME_LENGTH = 80;
 
 export type SupportedImageMime = "image/jpeg" | "image/png" | "image/webp";
 
@@ -91,16 +93,16 @@ export async function validateReportForm(form: FormData): Promise<ValidatedRepor
     throw new InputValidationError("Deskripsi wajib diisi minimal 10 karakter.", "description");
   }
   const description = rawDescription.trim();
-  if (description.length > 2000) {
-    throw new InputValidationError("Deskripsi maksimum 2.000 karakter.", "description");
+  if (description.length > MAX_REPORT_DESCRIPTION_LENGTH) {
+    throw new InputValidationError("Deskripsi maksimum 1.000 karakter.", "description");
   }
 
   const rawReporter = form.get("reporter_name");
   const reporterName = typeof rawReporter === "string" && rawReporter.trim()
     ? rawReporter.trim()
     : "Warga DERAS";
-  if (reporterName.length > 100) {
-    throw new InputValidationError("Nama pelapor maksimum 100 karakter.", "reporter_name");
+  if (reporterName.length > MAX_REPORTER_NAME_LENGTH) {
+    throw new InputValidationError("Nama pelapor maksimum 80 karakter.", "reporter_name");
   }
 
   return { bytes, mime, lat, lng, description, reporterName };

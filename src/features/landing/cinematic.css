@@ -1,4 +1,4 @@
-/* Scene chrome only. Text chapters stay in normal flow: no fades or overlapping phases. */
+/* Unobstructed full-bleed WebGL viewport: zero floating telemetry bubbles or pills. */
 .landing-world {
   position: sticky;
   top: 0;
@@ -9,57 +9,38 @@
   pointer-events: none;
   background: var(--landing-canvas);
 }
-.landing-canvas { position: absolute; inset: 0; }
-.landing-canvas > div, .landing-canvas > div > div { height: 100%; }
-.landing-canvas canvas { display: block; touch-action: pan-y !important; }
-.landing-static-city { display: block; width: 100%; height: 100%; object-fit: cover; }
-.landing-scene-loading { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: var(--landing-canvas); }
-
-.landing-scene-stage {
+.landing-canvas {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 112px);
-  right: var(--landing-gutter);
-  z-index: 3;
-  max-width: 240px;
-  padding: 8px 10px;
-  background: rgb(7 27 32 / 88%);
-  color: #d5e2de;
-  line-height: 1.5;
-  text-align: right;
+  inset: 0;
 }
-.landing-scene-progress {
+.landing-canvas > div,
+.landing-canvas > div > div {
+  height: 100%;
+}
+.landing-canvas canvas {
+  display: block;
+  touch-action: pan-y !important;
+}
+.landing-static-city {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.landing-scene-loading {
   position: absolute;
-  right: var(--landing-gutter);
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
-  left: 60%;
-  z-index: 3;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  padding: 10px 12px;
-  background: rgb(7 27 32 / 86%);
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--landing-canvas);
 }
-.landing-scene-progress span {
-  min-width: 0;
-  padding-top: 7px;
-  border-top: 1px solid #6f8d88;
-  color: #b8cbc7;
-  font-size: 9px;
-  letter-spacing: 0.04em;
-  line-height: 1.4;
-  text-transform: none;
-}
-.landing-scene-progress span.is-active { border-top-color: var(--landing-accent); color: var(--landing-foam); }
-
-@media (min-width: 1536px) {
-  .landing-scene-stage, .landing-scene-progress { right: max(var(--landing-gutter), calc((100vw - var(--landing-measure)) / 2)); }
-}
-@media (max-width: 900px) {
-  .landing-scene-progress { display: none; }
-}
-@media (max-width: 640px) {
-  .landing-scene-stage { display: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .landing-scene-stage { background: rgb(7 27 32 / 94%); }
+/* Restrained top and bottom edge vignette so raw 3D architecture stays unobstructed. */
+.landing-world::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgb(10 14 15 / 58%) 0%, transparent 18%, transparent 80%, rgb(10 14 15 / 62%) 100%);
 }

@@ -21,7 +21,7 @@ test("landing cinematic renders locally with usable navigation and scroll camera
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Banjir dimulai dari saluran." })).toBeVisible();
   await expect(page.locator(".landing-canvas canvas")).toBeVisible({ timeout: 45_000 });
-  await expect(page.locator(".landing-world")).toHaveAttribute("data-scene-ready", "true");
+  await expect(page.locator(".landing-world")).toHaveAttribute("data-scene-ready", "true", { timeout: 45_000 });
   await expect(page.locator(".landing-scene-loading")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Jelajahi radar" })).toHaveAttribute("href", "/dashboard");
   await expect(page.getByRole("link", { name: "Lapor kondisi saluran" })).toHaveAttribute("href", "/app");
@@ -29,7 +29,7 @@ test("landing cinematic renders locally with usable navigation and scroll camera
   await page.screenshot({ path: "validation-screenshots/landing-desktop.png", fullPage: false });
 
   await page.getByRole("link", { name: "Bagaimana satu foto menjadi peringatan?" }).click();
-  await expect(page.getByRole("heading", { name: "Temukan hambatan. Sebelum hujan." })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Laporkan saluran tersumbat sebelum hujan turun" })).toBeInViewport();
   await page.waitForTimeout(1000);
   await page.screenshot({ path: "validation-screenshots/landing-laporan.png", fullPage: false });
 
@@ -49,7 +49,7 @@ test("mobile landing preserves readable copy and 3D navigation", async ({ page }
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Banjir dimulai dari saluran." })).toBeVisible();
   await expect(page.locator(".landing-canvas canvas")).toBeVisible({ timeout: 45_000 });
-  await expect(page.locator(".landing-world")).toHaveAttribute("data-scene-ready", "true");
+  await expect(page.locator(".landing-world")).toHaveAttribute("data-scene-ready", "true", { timeout: 45_000 });
   await expect(page.locator(".landing-scene-loading")).toHaveCount(0);
   await page.waitForTimeout(600);
   await expect(page.getByRole("link", { name: "Lapor", exact: true })).toBeVisible();

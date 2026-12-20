@@ -1,200 +1,453 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { ContactShadows, Environment } from "@react-three/drei";
+import { Environment } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
+import * as THREE from "three";
 import { CinematicCamera, type SceneProps } from "./scene-camera";
 import { UrbanDiorama } from "./urban-diorama";
 import { FixedGrate } from "./fixed-grate";
+import { DrainageAtmosphere } from "./atmosphere";
 import { DRAINAGE } from "./scene-contract";
-import * as THREE from "three";
+import { clonePbrSet, disposePbrSet, useDrainageTextures, type DrainageTextureLibrary } from "./use-pbr-textures";
 
 const MATERIAL = {
-  night: "#0c2631",
-  concrete: "#aaa99a",
-  concreteDark: "#66736b",
-  masonry: "#536c65",
-  steel: "#29464b",
-  ember: "#e9ba6b",
+  stormMist: "#132229",
+  ember: "#f2b85c",
 };
 
-function useConcreteTexture() {
-  return useMemo(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 256;
-    const ctx = canvas.getContext("2d")!;
-    const pixels = ctx.createImageData(256, 256);
-    let seed = 17;
-    const random = () => {
-      seed = (seed * 16807) % 2147483647;
-      return (seed - 1) / 2147483646;
-    };
-    for (let i = 0; i < pixels.data.length; i += 4) {
-      const shade = Math.round(151 + random() * 82);
-      pixels.data[i] = shade;
-      pixels.data[i + 1] = shade;
-      pixels.data[i + 2] = shade;
-      pixels.data[i + 3] = 255;
-    }
-    ctx.putImageData(pixels, 0, 0);
-    ctx.globalAlpha = 0.22;
-    ctx.strokeStyle = "#53635e";
-    for (let i = 0; i < 19; i++) {
-      const x = random() * 256;
-      const y = random() * 256;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + random() * 21 - 9, y + random() * 31 - 14);
-      ctx.stroke();
-    }
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(4, 3);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    return texture;
-  }, []);
-}
+/** Multi-layer civil-engineering concrete culvert with formwork vault, collar ribs, wet waterline, and wing walls. */
+function ConcreteCulvert({ textures, anisotropy }: { textures: DrainageTextureLibrary; anisotropy: number }) {
+  const texSets = useMemo(
+    () => ({
+      vault: clonePbrSet(textures.concrete, 0.36, 0.36, anisotropy),
+      rib: clonePbrSet(textures.concrete, 1.8, 0.45, anisotropy),
+      headwall: clonePbrSet(textures.concrete, 2.4, 1.6, anisotropy),
+      wetPlaster: clonePbrSet(textures.mossyPlaster, 5.2, 1.15, anisotropy),
+      wingStone: clonePbrSet(textures.mossyStone, 2.2, 1.8, anisotropy),
+      rustPipe: clonePbrSet(textures.rustyMetal, 1.2, 1.2, anisotropy),
+    }),
+    [anisotropy, textures],
+  );
 
-function Concrete({ texture }: { texture: THREE.Texture }) {
-  const materials = useMemo(() => ({
-    wall: new THREE.MeshStandardMaterial({ color: MATERIAL.concrete, map: texture, roughness: 0.8, bumpMap: texture, bumpScale: 0.045, side: THREE.DoubleSide }),
-    rim: new THREE.MeshStandardMaterial({ color: "#c4c0ac", roughness: 0.76, bumpMap: texture, bumpScale: 0.04 }),
-    dark: new THREE.MeshStandardMaterial({ color: MATERIAL.concreteDark, roughness: 0.91, bumpMap: texture, bumpScale: 0.055 }),
-    wet: new THREE.MeshStandardMaterial({ color: MATERIAL.masonry, roughness: 0.4, metalness: 0.05, bumpMap: texture, bumpScale: 0.028 }),
-  }), [texture]);
-  useEffect(() => () => Object.values(materials).forEach((material) => material.dispose()), [materials]);
-  const profile = useMemo(() => {
+  const materials = useMemo(() => {
+    const vault = new THREE.MeshStandardMaterial({
+      name: "Formwork concrete culvert barrel",
+      color: "#a8aba1",
+      map: texSets.vault.map,
+      normalMap: texSets.vault.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: texSets.vault.roughnessMap,
+      roughness: 0.82,
+      aoMap: texSets.vault.aoMap,
+      aoMapIntensity: 0.65,
+      side: THREE.DoubleSide,
+    });
+    const rib = new THREE.MeshStandardMaterial({
+      name: "Reinforced concrete collar rib",
+      color: "#8e9389",
+      map: texSets.rib.map,
+      normalMap: texSets.rib.normalMap,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      roughnessMap: texSets.rib.roughnessMap,
+      roughness: 0.78,
+    });
+    const headwall = new THREE.MeshStandardMaterial({
+      name: "Concrete portal headwall",
+      color: "#989d92",
+      map: texSets.headwall.map,
+      normalMap: texSets.headwall.normalMap,
+      normalScale: new THREE.Vector2(1.2, 1.2),
+      roughnessMap: texSets.headwall.roughnessMap,
+      roughness: 0.8,
+      aoMap: texSets.headwall.aoMap,
+      aoMapIntensity: 0.55,
+    });
+    const wetWall = new THREE.MeshStandardMaterial({
+      name: "Wet mossy lower drainage wall",
+      color: "#8c9385",
+      map: texSets.wetPlaster.map,
+      normalMap: texSets.wetPlaster.normalMap,
+      normalScale: new THREE.Vector2(1.3, 1.3),
+      roughnessMap: texSets.wetPlaster.roughnessMap,
+      roughness: 0.56,
+      metalness: 0.04,
+      envMapIntensity: 1.2,
+    });
+    // Height-based glistening waterline shader darkening concrete just above waterY!
+    wetWall.onBeforeCompile = (shader) => {
+      shader.uniforms.uWaterY = { value: DRAINAGE.waterY };
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vWetWorld;")
+        .replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\nvWetWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;",
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vWetWorld;\nuniform float uWaterY;")
+        .replace(
+          "#include <color_fragment>",
+          /* glsl */ `
+          #include <color_fragment>
+          float wetBand = 1.0 - smoothstep(uWaterY + 0.08, uWaterY + 1.05, vWetWorld.y);
+          float algaeBand = smoothstep(uWaterY - 0.05, uWaterY + 0.14, vWetWorld.y)
+            * (1.0 - smoothstep(uWaterY + 0.18, uWaterY + 0.62, vWetWorld.y));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.42, wetBand * 0.82);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.11, 0.18, 0.10), algaeBand * 0.58);
+          `,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          /* glsl */ `
+          #include <roughnessmap_fragment>
+          float wetGloss = 1.0 - smoothstep(uWaterY + 0.05, uWaterY + 0.92, vWetWorld.y);
+          roughnessFactor = mix(roughnessFactor, 0.16, wetGloss * 0.9);
+          `,
+        );
+    };
+    wetWall.customProgramCacheKey = () => "deras-wet-wall-v2";
+
+    const wingStone = new THREE.MeshStandardMaterial({
+      name: "Flared mossy stone wing wall",
+      color: "#9aa092",
+      map: texSets.wingStone.map,
+      normalMap: texSets.wingStone.normalMap,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      roughnessMap: texSets.wingStone.roughnessMap,
+      roughness: 0.72,
+    });
+    const rustPipe = new THREE.MeshStandardMaterial({
+      name: "Cast iron side outfall pipe",
+      color: "#b0bbb9",
+      map: texSets.rustPipe.map,
+      normalMap: texSets.rustPipe.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: texSets.rustPipe.roughnessMap,
+      roughness: 0.68,
+      metalnessMap: texSets.rustPipe.metalnessMap,
+      metalness: 0.86,
+    });
+    const darkHole = new THREE.MeshStandardMaterial({
+      name: "Recessed pipe cavity",
+      color: "#090f12",
+      roughness: 0.98,
+    });
+    const hazardYellow = new THREE.MeshStandardMaterial({
+      name: "Weathered safety marker",
+      color: "#c9a342",
+      roughness: 0.62,
+    });
+    const hazardBlack = new THREE.MeshStandardMaterial({
+      name: "Hazard black stripe",
+      color: "#1c2224",
+      roughness: 0.68,
+    });
+    return { vault, rib, headwall, wetWall, wingStone, rustPipe, darkHole, hazardYellow, hazardBlack };
+  }, [texSets]);
+
+  // Extruded thick concrete arch barrel vault (open front & back!)
+  const archProfile = useMemo(() => {
     const shape = new THREE.Shape();
-    shape.moveTo(3.45, 0);
-    shape.absarc(0, 0, 3.45, 0.24, Math.PI, false);
-    shape.lineTo(-3.2, -0.04);
-    shape.absarc(0, 0, 3.2, Math.PI, 0.24, true);
+    shape.moveTo(3.55, -0.05);
+    shape.absarc(0, 0, 3.55, 0, Math.PI, false);
+    shape.lineTo(-3.2, -0.05);
+    shape.absarc(0, 0, 3.2, Math.PI, 0, true);
     shape.closePath();
     return new THREE.ExtrudeGeometry(shape, {
       depth: DRAINAGE.frontZ - DRAINAGE.backZ,
       bevelEnabled: true,
-      bevelSegments: 2,
+      bevelSegments: 3,
+      steps: 1,
+      bevelSize: 0.045,
+      bevelThickness: 0.045,
+      curveSegments: 72,
+    });
+  }, []);
+
+  // Architectural portal headwall spandrels surrounding the arch opening (both z=6 and z=-12!)
+  const headwallGeo = useMemo(() => {
+    const shape = new THREE.Shape();
+    shape.moveTo(-5.8, -1.75);
+    shape.lineTo(5.8, -1.75);
+    shape.lineTo(5.8, 3.82);
+    shape.lineTo(-5.8, 3.82);
+    shape.closePath();
+
+    const opening = new THREE.Path();
+    opening.moveTo(-3.18, -1.75);
+    opening.lineTo(-3.18, 0);
+    opening.absarc(0, 0, 3.22, Math.PI, 0, true);
+    opening.lineTo(3.18, -1.75);
+    opening.closePath();
+    shape.holes.push(opening);
+
+    return new THREE.ExtrudeGeometry(shape, {
+      depth: 0.56,
+      bevelEnabled: true,
+      bevelSegments: 3,
       steps: 1,
       bevelSize: 0.04,
       bevelThickness: 0.04,
-      curveSegments: 48,
+      curveSegments: 64,
     });
   }, []);
-  useEffect(() => () => profile.dispose(), [profile]);
+
+  useEffect(
+    () => () => {
+      archProfile.dispose();
+      headwallGeo.dispose();
+      Object.values(materials).forEach((m) => m.dispose());
+      Object.values(texSets).forEach(disposePbrSet);
+    },
+    [archProfile, headwallGeo, materials, texSets],
+  );
+
+  // Structural collar ribs every 3 metres inside the culvert barrel
+  const ribZs = [-11.82, -8.8, -5.8, -2.8, 0.2, 3.2, 5.75];
+
   return (
-    <group>
-      <mesh castShadow receiveShadow position={[0, 0, DRAINAGE.backZ]} geometry={profile} material={materials.wall} />
-      {[-11.96, -8, -4, 0, 5.96].map((z, i) => (
-        <mesh key={z} position={[0, 0, z]} rotation={[0, 0, 0.24]} material={materials.rim} castShadow>
-          <torusGeometry args={[3.37, i === 3 ? 0.125 : 0.077, 10, 72, Math.PI - 0.48]} />
+    <group name="concrete-culvert-structure">
+      {/* Main formwork arch vault */}
+      <mesh
+        castShadow
+        receiveShadow
+        position={[0, 0, DRAINAGE.backZ]}
+        geometry={archProfile}
+        material={materials.vault}
+      />
+
+      {/* Structural arch collar ribs */}
+      {ribZs.map((z) => (
+        <mesh key={z} position={[0, 0, z]} material={materials.rib} castShadow receiveShadow>
+          <torusGeometry args={[3.36, 0.095, 14, 72, Math.PI]} />
         </mesh>
       ))}
-      <mesh castShadow receiveShadow position={[0, -1.87, 0]} material={materials.dark}>
-        <boxGeometry args={[8.7, 0.5, 28]} />
+
+      {/* Front entrance & rear exit concrete portal headwalls with keystone arch rings */}
+      <mesh position={[0, 0, DRAINAGE.frontZ - 0.16]} geometry={headwallGeo} material={materials.headwall} castShadow receiveShadow />
+      <mesh position={[0, 0, DRAINAGE.backZ - 0.42]} geometry={headwallGeo} material={materials.headwall} castShadow receiveShadow />
+      <mesh position={[0, 0, DRAINAGE.frontZ + 0.43]} material={materials.rib} castShadow receiveShadow>
+        <torusGeometry args={[3.4, 0.16, 16, 80, Math.PI]} />
       </mesh>
-      <mesh castShadow receiveShadow position={[0, 3.64, 0.3]} material={materials.dark}>
-        <boxGeometry args={[8.7, 0.4, 11.0]} />
+      <mesh position={[0, 0, DRAINAGE.backZ - 0.46]} material={materials.rib} castShadow receiveShadow>
+        <torusGeometry args={[3.4, 0.15, 16, 80, Math.PI]} />
       </mesh>
-      {[-3.1, 3.1].map((x) => (
-        <group key={x}>
-          <mesh castShadow receiveShadow position={[x, -0.42, -3]} rotation={[0, x < 0 ? 0.018 : -0.018, 0]}>
-            <boxGeometry args={[0.14, 2.15, 18.0]} />
-            <primitive attach="material" object={materials.wet} />
+
+      {/* Flared retaining wing walls at front entrance & exit portal */}
+      {[-1, 1].map((side) => (
+        <group key={side}>
+          {/* Front wing wall */}
+          <mesh
+            position={[side * 4.45, 0.45, 7.65]}
+            rotation={[0, side * -0.44, 0]}
+            material={materials.wingStone}
+            castShadow
+            receiveShadow
+          >
+            <boxGeometry args={[0.72, 4.6, 3.8]} />
           </mesh>
-          {Array.from({ length: 30 }, (_, i) => (
-            <mesh key={i} position={[x + (x < 0 ? 0.082 : -0.082), -0.55 - (i % 3) * 0.14, -11.4 + i * 0.58]} material={materials.wet}>
-              <boxGeometry args={[0.024, 0.12 + (i % 2) * 0.15, 0.28 + (i % 3) * 0.17]} />
-            </mesh>
-          ))}
+          {/* Wing coping cap */}
+          <mesh
+            position={[side * 4.45, 2.84, 7.65]}
+            rotation={[0, side * -0.44, 0]}
+            material={materials.rib}
+          >
+            <boxGeometry args={[0.88, 0.22, 3.92]} />
+          </mesh>
+          {/* Rear exit wing wall */}
+          <mesh
+            position={[side * 4.5, 0.45, -13.75]}
+            rotation={[0, side * 0.42, 0]}
+            material={materials.wingStone}
+            castShadow
+            receiveShadow
+          >
+            <boxGeometry args={[0.72, 4.6, 3.8]} />
+          </mesh>
+          <mesh
+            position={[side * 4.5, 2.84, -13.75]}
+            rotation={[0, side * 0.42, 0]}
+            material={materials.rib}
+          >
+            <boxGeometry args={[0.88, 0.22, 3.92]} />
+          </mesh>
         </group>
       ))}
-    </group>
-  );
-}
 
-function StreetCap({ texture }: { texture: THREE.Texture }) {
-  return (
-    <group>
-      <mesh position={[0, 3.742, 2.15]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[8.5, 5.6]} />
-        <meshStandardMaterial color="#617375" roughness={0.66} bumpMap={texture} bumpScale={0.023} />
+      {/* Subtle hazard chevron clearance plate centered on front portal headwall */}
+      <group position={[0, 3.55, DRAINAGE.frontZ + 0.45]}>
+        <mesh material={materials.hazardBlack}>
+          <boxGeometry args={[1.6, 0.24, 0.05]} />
+        </mesh>
+        {[-0.56, -0.28, 0, 0.28, 0.56].map((hx, idx) => (
+          <mesh key={idx} position={[hx, 0, 0.032]} rotation={[0, 0, 0.35]} material={materials.hazardYellow}>
+            <boxGeometry args={[0.14, 0.2, 0.02]} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* Wet lower vertical drainage walls + structural walkway ledges (replaces floating square tiles!) */}
+      {[-3.14, 3.14].map((x) => (
+        <group key={x}>
+          <mesh castShadow receiveShadow position={[x, -0.68, -3]} material={materials.wetWall}>
+            <boxGeometry args={[0.26, 2.25, 18.2]} />
+          </mesh>
+          {/* Upper ledge / haunch lip along interior wall */}
+          <mesh position={[x + (x < 0 ? 0.14 : -0.14), 0.38, -3]} material={materials.rib} receiveShadow>
+            <boxGeometry args={[0.18, 0.14, 18.0]} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Recessed concrete drainage weep-holes with wet vertical dark drip stains */}
+      {[-3.0, 3.0].map((x) =>
+        [-9.8, -7.2, -4.4, -1.8, 0.8, 3.6].map((z) => (
+          <group key={`${x}-${z}`} position={[x, -0.78, z]}>
+            <mesh rotation={[0, 0, Math.PI / 2]} material={materials.darkHole}>
+              <cylinderGeometry args={[0.075, 0.075, 0.08, 12]} />
+            </mesh>
+            <mesh position={[x < 0 ? 0.025 : -0.025, 0, 0]} rotation={[0, Math.PI / 2, 0]} material={materials.rustPipe}>
+              <torusGeometry args={[0.082, 0.018, 8, 18]} />
+            </mesh>
+          </group>
+        )),
+      )}
+
+      {/* Side cast-iron storm outfall pipes seated flush into inner concrete walls */}
+      {[
+        { x: -3.14, y: -0.58, z: 1.4, r: 0.24, dir: 1 },
+        { x: 3.14, y: -0.62, z: -4.6, r: 0.26, dir: -1 },
+      ].map((pipe, idx) => (
+        <group key={idx} position={[pipe.x, pipe.y, pipe.z]}>
+          {/* Outer steel barrel projecting from wall face */}
+          <mesh rotation={[0, 0, Math.PI / 2]} material={materials.rustPipe} castShadow>
+            <cylinderGeometry args={[pipe.r + 0.032, pipe.r + 0.032, 0.44, 24]} />
+          </mesh>
+          {/* Flush mounting collar ring hugging wall face at x = ±3.01 */}
+          <mesh position={[pipe.dir * 0.13, 0, 0]} rotation={[0, Math.PI / 2, 0]} material={materials.rustPipe}>
+            <torusGeometry args={[pipe.r + 0.048, 0.034, 10, 28]} />
+          </mesh>
+          {/* Open-mouth rim flange */}
+          <mesh position={[pipe.dir * 0.22, 0, 0]} rotation={[0, Math.PI / 2, 0]} material={materials.rustPipe}>
+            <torusGeometry args={[pipe.r + 0.025, 0.024, 10, 28]} />
+          </mesh>
+          {/* Dark recessed bore facing inward */}
+          <mesh position={[pipe.dir * 0.215, 0, 0]} rotation={[0, 0, Math.PI / 2]} material={materials.darkHole}>
+            <cylinderGeometry args={[pipe.r - 0.006, pipe.r - 0.006, 0.03, 24]} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Service inspection steel ladder recessed against right interior wall */}
+      <group position={[2.93, -0.35, 2.8]}>
+        {[-0.22, 0.22].map((dz) => (
+          <mesh key={dz} position={[0, 0.25, dz]} material={materials.rustPipe}>
+            <cylinderGeometry args={[0.022, 0.022, 1.9, 10]} />
+          </mesh>
+        ))}
+        {Array.from({ length: 6 }, (_, i) => (
+          <mesh key={i} position={[0, -0.52 + i * 0.3, 0]} rotation={[Math.PI / 2, 0, 0]} material={materials.rustPipe}>
+            <cylinderGeometry args={[0.018, 0.018, 0.44, 10]} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* Top culvert slab under street deck */}
+      <mesh castShadow receiveShadow position={[0, 3.6, 0.3]} material={materials.headwall}>
+        <boxGeometry args={[11.6, 0.34, 11.4]} />
       </mesh>
-      {[-3.66, 3.66].map((x) => (
-        <mesh key={x} position={[x, 3.79, 1]} receiveShadow castShadow>
-          <boxGeometry args={[0.12, 0.18, 8]} />
-          <meshStandardMaterial color="#dad0b7" roughness={0.8} />
-        </mesh>
-      ))}
-      {Array.from({ length: 5 }, (_, i) => (
-        <mesh key={i} position={[0, 3.75, -0.1 + i * 1.05]} receiveShadow>
-          <boxGeometry args={[0.08, 0.017, 0.52]} />
-          <meshStandardMaterial color="#ddd6bd" roughness={0.73} />
-        </mesh>
-      ))}
     </group>
   );
 }
 
+/** Subtle floating ultrasonic/citizen-report beacon marker anchored gently near the waterline. */
 function ReportMarker() {
   const light = useRef<THREE.PointLight>(null);
-  const halo = useRef<THREE.Group>(null);
+  const ring = useRef<THREE.Mesh>(null);
   useFrame(({ clock }) => {
-    if (!light.current || !halo.current) return;
-    light.current.intensity = 1.6 + Math.sin(clock.elapsedTime * 1.6) * 0.28;
-    halo.current.rotation.z = Math.sin(clock.elapsedTime * 0.42) * 0.13;
+    const t = clock.elapsedTime;
+    if (light.current) light.current.intensity = 1.65 + Math.sin(t * 2.1) * 0.42;
+    if (ring.current) {
+      const pulse = 1 + ((t * 0.55) % 1) * 0.85;
+      ring.current.scale.set(pulse, pulse, 1);
+      const mat = ring.current.material as THREE.MeshBasicMaterial;
+      mat.opacity = (1 - ((t * 0.55) % 1)) * 0.55;
+    }
   });
   return (
-    <group position={[-1.15, 0.06, 4.55]} ref={halo}>
-      <pointLight ref={light} color={MATERIAL.ember} intensity={1.6} distance={3.4} />
-      <mesh position={[0, 0.32, 0]} castShadow>
-        <sphereGeometry args={[0.16, 24, 16]} />
-        <meshStandardMaterial color={MATERIAL.ember} emissive={MATERIAL.ember} emissiveIntensity={0.38} roughness={0.3} />
+    <group position={[-1.45, DRAINAGE.waterY + 0.06, 3.4]}>
+      <pointLight ref={light} color={MATERIAL.ember} intensity={1.7} distance={4.2} decay={2} />
+      <mesh position={[0, 0.05, 0]}>
+        <cylinderGeometry args={[0.14, 0.16, 0.1, 20]} />
+        <meshStandardMaterial color="#1f2d30" metalness={0.78} roughness={0.34} />
       </mesh>
-      <mesh position={[0, 0.12, 0]} rotation={[Math.PI, 0, 0]}>
-        <coneGeometry args={[0.1, 0.24, 20]} />
-        <meshStandardMaterial color={MATERIAL.ember} roughness={0.42} />
+      <mesh position={[0, 0.14, 0]}>
+        <sphereGeometry args={[0.085, 20, 16]} />
+        <meshStandardMaterial
+          color={MATERIAL.ember}
+          emissive={MATERIAL.ember}
+          emissiveIntensity={1.6}
+          roughness={0.22}
+        />
       </mesh>
-      <mesh position={[0, 0.035, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.34, 0.026, 8, 64]} />
-        <meshStandardMaterial color={MATERIAL.ember} transparent opacity={0.72} />
+      <mesh ref={ring} position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.2, 0.24, 48]} />
+        <meshBasicMaterial color={MATERIAL.ember} transparent opacity={0.45} depthWrite={false} />
       </mesh>
     </group>
   );
 }
 
 export function CinematicModel({ progress, reducedMotion, onFirstFrame }: SceneProps) {
-  const texture = useConcreteTexture();
-  useEffect(() => () => texture.dispose(), [texture]);
+  const { library, anisotropy } = useDrainageTextures();
+
   return (
     <>
       <CinematicCamera progress={progress} reducedMotion={reducedMotion} onFirstFrame={onFirstFrame} />
-      <color attach="background" args={[MATERIAL.night]} />
-      <fog attach="fog" args={[MATERIAL.night, 22, 54]} />
-      <Environment files="/hdri/spruit_sunrise_1k.hdr" background resolution={256} frames={1} />
-      <ambientLight intensity={0.4} color="#b5c9d0" />
-      <hemisphereLight args={["#d8e4df", "#384b3d", 0.65]} />
+      <color attach="background" args={[MATERIAL.stormMist]} />
+      <fogExp2 attach="fog" args={[MATERIAL.stormMist, 0.038]} />
+      <Environment
+        files="/hdri/approaching_storm_1k.hdr"
+        background
+        backgroundBlurriness={0.035}
+        environmentIntensity={0.85}
+        resolution={256}
+        frames={1}
+      />
+
+      {/* Moody overcast storm key + cool skylight bounce + warm portal contrast */}
+      <hemisphereLight args={["#aec5cf", "#23302b", 0.78]} />
       <directionalLight
         castShadow
-        color="#ffe1ae"
-        intensity={2.7}
-        position={[-6, 12, 7]}
-        shadow-mapSize-width={512}
-        shadow-mapSize-height={512}
+        color="#e4edf2"
+        intensity={2.45}
+        position={[-7, 13, 11]}
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+        shadow-radius={3}
+        shadow-bias={-0.0004}
         shadow-camera-near={1}
-        shadow-camera-far={35}
-        shadow-camera-left={-9}
-        shadow-camera-right={9}
-        shadow-camera-top={9}
-        shadow-camera-bottom={-9}
+        shadow-camera-far={42}
+        shadow-camera-left={-11}
+        shadow-camera-right={11}
+        shadow-camera-top={11}
+        shadow-camera-bottom={-11}
       />
-      <pointLight position={[0.7, 0.2, 4.6]} color="#8acbdc" intensity={1.5} distance={7} />
-      <pointLight position={[-1.4, -0.05, -1.8]} color="#77baca" intensity={0.9} distance={6} />
-      <Concrete texture={texture} />
-      <StreetCap texture={texture} />
-      <UrbanDiorama />
-      <FixedGrate />
+      {/* Cool storm daylight spilling in from the exit mouth */}
+      <directionalLight
+        color="#b8d4de"
+        intensity={1.45}
+        position={[3, 6, -18]}
+      />
+      {/* Subtle wet teal reflection bounce inside the culvert */}
+      <pointLight position={[0, -0.2, 4.4]} color="#7ab6c4" intensity={2.4} distance={12} decay={2} />
+      <pointLight position={[-0.2, 0.6, -10.8]} color="#b4d3dc" intensity={3.4} distance={16} decay={2} />
+
+      <ConcreteCulvert textures={library} anisotropy={anisotropy} />
+      <UrbanDiorama textures={library} anisotropy={anisotropy} />
+      <FixedGrate rustyMetal={library.rustyMetal} concrete={library.concrete} anisotropy={anisotropy} />
+      <DrainageAtmosphere />
       <ReportMarker />
-      <ContactShadows position={[0, -2.91, 0]} opacity={0.42} scale={26} blur={2.2} far={4} resolution={192} color="#071d26" frames={1} />
     </>
   );
 }

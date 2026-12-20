@@ -16,21 +16,34 @@ import {
 
 function leafGeometry() {
   const perimeter: [number, number, number][] = [
-    [0, 0, -0.235], [0.038, 0.005, -0.174], [0.081, 0.003, -0.09],
-    [0.092, 0.006, 0.012], [0.071, 0.004, 0.107], [0.035, 0.008, 0.191],
-    [0, 0.011, 0.245], [-0.048, 0.005, 0.16], [-0.087, 0.007, 0.045],
-    [-0.078, 0.003, -0.063], [-0.045, 0.006, -0.151],
+    [0, 0.002, -0.26],
+    [0.032, 0.008, -0.21],
+    [0.068, 0.005, -0.14],
+    [0.092, 0.011, -0.05],
+    [0.098, 0.007, 0.03],
+    [0.084, 0.012, 0.11],
+    [0.052, 0.009, 0.18],
+    [0.022, 0.014, 0.235],
+    [0, 0.018, 0.275],
+    [-0.028, 0.012, 0.22],
+    [-0.058, 0.008, 0.155],
+    [-0.091, 0.013, 0.065],
+    [-0.096, 0.006, -0.025],
+    [-0.082, 0.01, -0.115],
+    [-0.048, 0.006, -0.195],
   ];
-  const positions = [0, 0.025, 0.005, ...perimeter.flat()];
-  const indices: number[] = [];
-  for (let index = 0; index < perimeter.length; index += 1) {
-    indices.push(0, ((index + 1) % perimeter.length) + 1, index + 1);
+  const positions = [0, 0.03, 0.0, ...perimeter.flat()];
+  const uvs = [0.5, 0.5];
+  for (const [x, , z] of perimeter) {
+    uvs.push(0.5 + x * 4.5, 0.5 + z * 1.8);
   }
-  const colors = [0.65, 0.76, 0.5];
-  for (let index = 0; index < perimeter.length; index += 1) colors.push(0.89, 0.96, 0.7);
+  const indices: number[] = [];
+  for (let i = 0; i < perimeter.length; i += 1) {
+    indices.push(0, ((i + 1) % perimeter.length) + 1, i + 1);
+  }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
@@ -38,14 +51,17 @@ function leafGeometry() {
 }
 
 function paperGeometry() {
-  const geometry = new THREE.PlaneGeometry(0.29, 0.39, 3, 4);
+  const geometry = new THREE.PlaneGeometry(0.3, 0.42, 10, 12);
   geometry.rotateX(-Math.PI / 2);
   const positions = geometry.attributes.position;
-  for (let index = 0; index < positions.count; index += 1) {
-    const x = positions.getX(index);
-    const z = positions.getZ(index);
-    const crease = Math.sin(x * 38 + z * 27) * 0.012 + Math.max(0, Math.abs(x) - 0.08) * 0.18;
-    positions.setY(index, crease);
+  for (let i = 0; i < positions.count; i += 1) {
+    const x = positions.getX(i);
+    const z = positions.getZ(i);
+    const crease =
+      Math.sin(x * 32 + z * 24) * 0.014 +
+      Math.cos(x * 16 - z * 21) * 0.009 +
+      Math.max(0, Math.abs(x) - 0.09) * 0.22;
+    positions.setY(i, crease);
   }
   geometry.computeVertexNormals();
   return geometry;
@@ -53,107 +69,211 @@ function paperGeometry() {
 
 function bagGeometry() {
   const shape = new THREE.Shape();
-  shape.moveTo(-0.155, -0.19);
-  shape.bezierCurveTo(-0.19, -0.1, -0.125, 0.03, -0.15, 0.115);
-  shape.lineTo(-0.143, 0.257);
-  shape.quadraticCurveTo(-0.09, 0.28, -0.04, 0.25);
-  shape.lineTo(-0.045, 0.12);
-  shape.quadraticCurveTo(0, 0.095, 0.045, 0.12);
-  shape.lineTo(0.04, 0.25);
-  shape.quadraticCurveTo(0.09, 0.28, 0.143, 0.257);
-  shape.lineTo(0.15, 0.115);
-  shape.bezierCurveTo(0.125, 0.03, 0.19, -0.1, 0.155, -0.19);
-  shape.quadraticCurveTo(0, -0.225, -0.155, -0.19);
-  for (const x of [-0.09, 0.09]) {
+  shape.moveTo(-0.16, -0.2);
+  shape.bezierCurveTo(-0.205, -0.1, -0.135, 0.04, -0.155, 0.125);
+  shape.lineTo(-0.145, 0.268);
+  shape.quadraticCurveTo(-0.09, 0.295, -0.04, 0.258);
+  shape.lineTo(-0.048, 0.128);
+  shape.quadraticCurveTo(0, 0.098, 0.048, 0.128);
+  shape.lineTo(0.04, 0.258);
+  shape.quadraticCurveTo(0.09, 0.295, 0.145, 0.268);
+  shape.lineTo(0.155, 0.125);
+  shape.bezierCurveTo(0.135, 0.04, 0.205, -0.1, 0.16, -0.2);
+  shape.quadraticCurveTo(0, -0.235, -0.16, -0.2);
+  for (const x of [-0.092, 0.092]) {
     const handle = new THREE.Path();
-    handle.absellipse(x, 0.194, 0.024, 0.044, 0, Math.PI * 2, true);
+    handle.absellipse(x, 0.202, 0.025, 0.047, 0, Math.PI * 2, true);
     shape.holes.push(handle);
   }
-  const geometry = new THREE.ShapeGeometry(shape, 5);
+  const geometry = new THREE.ShapeGeometry(shape, 10);
   geometry.rotateX(-Math.PI / 2);
   const positions = geometry.attributes.position;
-  for (let index = 0; index < positions.count; index += 1) {
-    const x = positions.getX(index);
-    const z = positions.getZ(index);
-    positions.setY(index, 0.018 + Math.sin(x * 52 + z * 34) * 0.023 + Math.cos(z * 61) * 0.007);
+  for (let i = 0; i < positions.count; i += 1) {
+    const x = positions.getX(i);
+    const z = positions.getZ(i);
+    positions.setY(
+      i,
+      0.02 + Math.sin(x * 46 + z * 31) * 0.026 + Math.cos(z * 58 - x * 20) * 0.012,
+    );
   }
   geometry.computeVertexNormals();
   return geometry;
 }
 
 function bottleGeometry() {
+  // Ribbed high-segment PET bottle with realistic shoulder, waist ribs, collar & cap.
   const profile = [
-    [0.025, -0.225], [0.059, -0.218], [0.071, -0.18], [0.071, -0.035],
-    [0.066, 0.055], [0.038, 0.113], [0.026, 0.145], [0.026, 0.19],
-    [0.031, 0.193], [0.031, 0.22], [0.006, 0.225],
+    [0.016, -0.232],
+    [0.056, -0.226],
+    [0.072, -0.204],
+    [0.073, -0.165],
+    [0.068, -0.148],
+    [0.073, -0.132],
+    [0.066, -0.092],
+    [0.071, -0.052],
+    [0.068, -0.032],
+    [0.071, -0.01],
+    [0.069, 0.048],
+    [0.058, 0.088],
+    [0.038, 0.125],
+    [0.027, 0.148],
+    [0.031, 0.155],
+    [0.026, 0.162],
+    [0.026, 0.192],
+    [0.033, 0.196],
+    [0.033, 0.224],
+    [0.026, 0.231],
+    [0.005, 0.232],
   ].map(([radius, height]) => new THREE.Vector2(radius, height));
-  const geometry = new THREE.LatheGeometry(profile, 12);
-  const positions = geometry.attributes.position;
-  const colors: number[] = [];
-  const body = new THREE.Color("#d5e0d9");
-  const label = new THREE.Color("#e5e2ce");
-  const cap = new THREE.Color("#477286");
-  for (let index = 0; index < positions.count; index += 1) {
-    const height = positions.getY(index);
-    const color = height >= 0.19 ? cap : height > -0.12 && height < 0.035 ? label : body;
-    colors.push(color.r, color.g, color.b);
-  }
-  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  const geometry = new THREE.LatheGeometry(profile, 24);
   geometry.rotateX(Math.PI / 2);
   geometry.computeVertexNormals();
   return geometry;
 }
 
 function stickGeometry() {
-  const branch = new THREE.CylinderGeometry(0.011, 0.017, 0.22, 6, 1);
-  branch.rotateZ(-0.88);
-  branch.rotateX(Math.PI / 2);
-  branch.translate(0.06, 0.012, 0.12);
-  const stem = new THREE.CylinderGeometry(0.017, 0.027, 0.61, 7, 2);
+  const stem = new THREE.CylinderGeometry(0.015, 0.029, 0.68, 12, 8);
+  const sPos = stem.attributes.position;
+  for (let i = 0; i < sPos.count; i += 1) {
+    const y = sPos.getY(i);
+    sPos.setX(i, sPos.getX(i) + Math.sin(y * 7.2) * 0.024);
+    sPos.setZ(i, sPos.getZ(i) + Math.cos(y * 5.8) * 0.018);
+  }
   stem.rotateX(Math.PI / 2);
-  const merged = mergeGeometries([stem, branch], false);
+
+  const forkA = new THREE.CylinderGeometry(0.008, 0.016, 0.26, 8, 2);
+  forkA.rotateZ(-0.78);
+  forkA.rotateX(Math.PI / 2);
+  forkA.translate(0.072, 0.014, 0.11);
+
+  const forkB = new THREE.CylinderGeometry(0.007, 0.012, 0.17, 7, 2);
+  forkB.rotateZ(0.86);
+  forkB.rotateX(Math.PI / 2);
+  forkB.translate(-0.045, 0.01, -0.09);
+
+  const merged = mergeGeometries([stem, forkA, forkB], false);
   stem.dispose();
-  branch.dispose();
+  forkA.dispose();
+  forkB.dispose();
   if (!merged) throw new Error("Unable to create pooled twig geometry");
   merged.computeVertexNormals();
   return merged;
 }
 
-function makePaperTexture() {
-  const size = 32;
-  const data = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const index = (y * size + x) * 4;
-      const ruledLine = y > 5 && y < 27 && y % 5 === 0 && x > 4 && x < 28;
-      const heading = y === 3 && x > 4 && x < 20;
-      const tornInk = (x + y * 3) % 11 < 8;
-      const shade = (ruledLine || heading) && tornInk ? 112 : 238;
-      data[index] = shade;
-      data[index + 1] = shade;
-      data[index + 2] = shade - (shade > 200 ? 7 : 0);
-      data[index + 3] = 255;
-    }
+function makeLeafTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, "#758c4d");
+  grad.addColorStop(0.55, "#8da05a");
+  grad.addColorStop(1, "#5c6c39");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = "rgba(42, 54, 24, 0.45)";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(128, 0);
+  ctx.lineTo(128, 256);
+  ctx.stroke();
+  ctx.lineWidth = 2;
+  for (let y = 18; y < 245; y += 22) {
+    ctx.beginPath();
+    ctx.moveTo(128, y);
+    ctx.quadraticCurveTo(84, y - 8, 22, y - 28);
+    ctx.moveTo(128, y);
+    ctx.quadraticCurveTo(172, y - 8, 234, y - 28);
+    ctx.stroke();
   }
-  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makePaperTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#cfc8b5";
+  ctx.fillRect(0, 0, 256, 256);
+  // Damp brownish watermark stain around edges
+  const stain = ctx.createRadialGradient(128, 128, 56, 128, 128, 165);
+  stain.addColorStop(0, "rgba(182,174,154,0)");
+  stain.addColorStop(1, "rgba(92,84,67,0.48)");
+  ctx.fillStyle = stain;
+  ctx.fillRect(0, 0, 256, 256);
+  // Masthead and editorial columns
+  ctx.fillStyle = "#484c47";
+  ctx.fillRect(24, 24, 208, 18);
+  ctx.fillStyle = "#626761";
+  ctx.fillRect(24, 52, 128, 8);
+  for (let y = 74; y < 228; y += 11) {
+    ctx.fillRect(24, y, 92 - ((y * 7) % 18), 4);
+    ctx.fillRect(138, y, 94 - ((y * 5) % 24), 4);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeBottleTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+  // Translucent clear plastic base
+  ctx.fillStyle = "#d9e6e4";
+  ctx.fillRect(0, 0, 128, 256);
+  // Label wrapper band around mid section (V aligns along Lathe axis)
+  ctx.fillStyle = "#227a8b";
+  ctx.fillRect(0, 86, 128, 74);
+  ctx.fillStyle = "#eef6f5";
+  ctx.fillRect(0, 102, 128, 34);
+  ctx.fillStyle = "#164e5c";
+  ctx.fillRect(14, 112, 62, 10);
+  // Mock barcode stripes
+  ctx.fillStyle = "#2c3d42";
+  for (let x = 92; x < 118; x += 4) {
+    ctx.fillRect(x, 106, x % 8 === 0 ? 2 : 1, 24);
+  }
+  // Bottle cap top band
+  ctx.fillStyle = "#1d5d8c";
+  ctx.fillRect(0, 0, 128, 26);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeBarkTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#4d3c2d";
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 64; i += 1) {
+    const x = (i * 19) % 128;
+    ctx.fillStyle = i % 2 === 0 ? "#3b2e23" : "#67513d";
+    ctx.fillRect(x, 0, 2 + (i % 3), 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 const INSTANCE_COLORS: Record<DebrisKind, string[]> = {
-  leaf: ["#77875c", "#a08e56", "#526e4a", "#b0a06b"],
-  paper: ["#e3ddc8", "#c8d3c9", "#d9cfb8"],
-  bag: ["#d6e1db", "#c5d5ce", "#e0d9c7"],
-  bottle: ["#c5ddd6", "#bfd0b2", "#c6d5df", "#d8d2b8"],
-  stick: ["#776047", "#927653", "#594c3b"],
+  leaf: ["#80955a", "#a38d4c", "#506e41", "#9b7843"],
+  paper: ["#d8d3c2", "#c1c7be", "#cec4ae"],
+  bag: ["#d0ded9", "#bccbc5", "#dbd4c1"],
+  bottle: ["#c8e2de", "#bfdcc3", "#c4d7e3", "#ded7c2"],
+  stick: ["#6b543f", "#80664a", "#4e3f30"],
 };
 
 function createResources() {
-  const paperTexture = makePaperTexture();
+  const leafTex = makeLeafTexture();
+  const paperTex = makePaperTexture();
+  const bottleTex = makeBottleTexture();
+  const barkTex = makeBarkTexture();
+
   const geometries: Record<DebrisKind, THREE.BufferGeometry> = {
     leaf: leafGeometry(),
     paper: paperGeometry(),
@@ -161,39 +281,70 @@ function createResources() {
     bottle: bottleGeometry(),
     stick: stickGeometry(),
   };
+
   const materials: Record<DebrisKind, THREE.Material> = {
-    leaf: new THREE.MeshStandardMaterial({
-      name: "Floating wet leaves", color: "#c4caa4", roughness: 0.7,
-      side: THREE.DoubleSide, vertexColors: true,
+    leaf: new THREE.MeshPhysicalMaterial({
+      name: "Floating wet leaves",
+      color: "#d4d8bc",
+      map: leafTex,
+      roughness: 0.42,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.25,
+      side: THREE.DoubleSide,
     }),
     paper: new THREE.MeshStandardMaterial({
-      name: "Soaked printed paper", color: "#eeeadb", map: paperTexture,
-      roughness: 0.87, side: THREE.DoubleSide,
+      name: "Soaked printed paper",
+      color: "#dfd9c8",
+      map: paperTex,
+      roughness: 0.72,
+      side: THREE.DoubleSide,
     }),
     bag: new THREE.MeshPhysicalMaterial({
-      name: "Crumpled carry bags", color: "#e4e8df", roughness: 0.43,
-      clearcoat: 0.28, transparent: true, opacity: 0.68, depthWrite: false,
+      name: "Crumpled wet plastic bags",
+      color: "#dde6e1",
+      roughness: 0.26,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.16,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
       side: THREE.DoubleSide,
     }),
     bottle: new THREE.MeshPhysicalMaterial({
-      name: "Discarded capped bottles", color: "#edf1e8", roughness: 0.26,
-      clearcoat: 0.72, clearcoatRoughness: 0.2, vertexColors: true,
+      name: "Discarded labeled PET bottles",
+      color: "#e6eeec",
+      map: bottleTex,
+      roughness: 0.14,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+      reflectivity: 0.9,
+      transparent: true,
+      opacity: 0.9,
+      envMapIntensity: 1.35,
     }),
     stick: new THREE.MeshStandardMaterial({
-      name: "Small forked sticks", color: "#a18a6a", roughness: 0.94,
+      name: "Wet barked forked twigs",
+      color: "#9a8267",
+      map: barkTex,
+      roughness: 0.78,
     }),
   };
-  return { geometries, materials, paperTexture };
+
+  return { geometries, materials, textures: [leafTex, paperTex, bottleTex, barkTex] };
 }
 
-/** Fixed-capacity pooled refuse; transforms only are changed in the frame loop. */
+/** Fixed-capacity pooled refuse; transforms only change inside useFrame. */
 export function FlowingDebris() {
   const resources = useMemo(() => createResources(), []);
   const specs = useMemo(() => createDebrisSpecs(), []);
-  const batches = useMemo(() => DEBRIS_KINDS.map((kind) => ({
-    kind,
-    specs: specs.filter((spec) => spec.kind === kind),
-  })), [specs]);
+  const batches = useMemo(
+    () =>
+      DEBRIS_KINDS.map((kind) => ({
+        kind,
+        specs: specs.filter((spec) => spec.kind === kind),
+      })),
+    [specs],
+  );
   const meshes = useRef<(THREE.InstancedMesh | null)[]>([]);
   const helper = useMemo(() => new THREE.Object3D(), []);
   const color = useMemo(() => new THREE.Color(), []);
@@ -213,11 +364,14 @@ export function FlowingDebris() {
     });
   }, [batches, color]);
 
-  useEffect(() => () => {
-    Object.values(resources.geometries).forEach((geometry) => geometry.dispose());
-    Object.values(resources.materials).forEach((material) => material.dispose());
-    resources.paperTexture.dispose();
-  }, [resources]);
+  useEffect(
+    () => () => {
+      Object.values(resources.geometries).forEach((geometry) => geometry.dispose());
+      Object.values(resources.materials).forEach((material) => material.dispose());
+      resources.textures.forEach((tex) => tex.dispose());
+    },
+    [resources],
+  );
 
   useFrame(({ clock }) => {
     const time = clock.elapsedTime;
@@ -245,8 +399,14 @@ export function FlowingDebris() {
         <instancedMesh
           key={batch.kind}
           name={`floating-${batch.kind}-instances`}
-          ref={(mesh) => { meshes.current[batchIndex] = mesh; }}
-          args={[resources.geometries[batch.kind], resources.materials[batch.kind], DEBRIS_COUNTS[batch.kind]]}
+          ref={(mesh) => {
+            meshes.current[batchIndex] = mesh;
+          }}
+          args={[
+            resources.geometries[batch.kind],
+            resources.materials[batch.kind],
+            DEBRIS_COUNTS[batch.kind],
+          ]}
           frustumCulled={false}
           castShadow={false}
           receiveShadow
@@ -255,4 +415,3 @@ export function FlowingDebris() {
     </group>
   );
 }
-

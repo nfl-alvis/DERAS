@@ -48,7 +48,7 @@ test("mobile Lapor submits camera/GPS report and shows verification history", as
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/app");
   await expect(page.getByRole("heading", { name: "Kenali risiko sebelum hujan." })).toBeVisible();
-  await expect(page.getByText("Data demo lokal", { exact: false })).toBeVisible();
+  await expect(page.getByText("Data demo lokal", { exact: false }).first()).toBeVisible();
   await page.getByRole("button", { name: /Lapor saluran atau genangan/ }).click();
 
   await expect(page.getByText("Titik GPS ditemukan")).toBeVisible();

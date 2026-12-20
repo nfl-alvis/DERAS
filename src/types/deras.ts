@@ -51,8 +51,16 @@ export interface Report {
   status: ReportStatus;
   is_demo: boolean;
   resolved_at?: string | null;
+  status_history?: ReportStatusEntry[];
   created_at: string;
   updated_at?: string;
+}
+
+export interface ReportStatusEntry {
+  status: ReportStatus;
+  at: string;
+  actor: string;
+  note?: string;
 }
 
 export interface Alert {
@@ -115,6 +123,65 @@ export interface SimulationResponse {
   snapshot: DashboardSnapshot;
   alertsTriggered: number;
   message: string;
+}
+
+export type ManagedReportStatus = "aktif" | "ditangani" | "selesai";
+export type ModerationAction = "approve" | "reject";
+
+export interface UpdateReportStatusRequest {
+  status?: ManagedReportStatus;
+  moderation?: ModerationAction;
+  issue_type?: Exclude<IssueType, "tidak_valid">;
+  severity?: Severity;
+  note?: string;
+}
+
+export interface UpdateReportStatusResponse {
+  ok: boolean;
+  report: Report;
+  snapshot: DashboardSnapshot;
+  message: string;
+}
+
+export interface CreateZoneRequest {
+  name: string;
+  district: string;
+  city: string;
+  adm4_code: string;
+  lat: number;
+  lng: number;
+  radius_meters?: number;
+}
+
+export type UpdateZoneRequest = Partial<CreateZoneRequest>;
+
+export interface CreateZoneResponse {
+  ok: boolean;
+  zone: ZoneSnapshot;
+  snapshot: DashboardSnapshot;
+  message: string;
+}
+
+export interface DeleteZoneResponse {
+  ok: boolean;
+  deletedId: string;
+  snapshot: DashboardSnapshot;
+  message: string;
+}
+
+export interface OfficerSession {
+  sub: string;
+  name: string;
+  role: "petugas";
+  provider: "officer-key" | "supabase" | "demo";
+  exp: number;
+}
+
+export interface OfficerSessionResponse {
+  authenticated: boolean;
+  session: OfficerSession | null;
+  authMode: "supabase" | "key" | "demo-open";
+  keyRequired: boolean;
 }
 
 export interface ApiError {

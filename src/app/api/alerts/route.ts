@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(): Promise<Response> {
   try {
-    return json(await getRepository().listReports());
+    return json(await getRepository().listAlerts());
   } catch (error) {
     return serverError(error);
   }

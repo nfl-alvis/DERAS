@@ -1,4 +1,6 @@
 import { json, serverError } from "@/lib/api";
+import { requireOfficer } from "@/lib/auth";
+import { checkRateLimit, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
 import { getRepository } from "@/lib/repository";
 import { InputValidationError, parseAdm4 } from "@/lib/validation";
 import { getBmkgWeather } from "@/lib/weather";
@@ -8,19 +10,30 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<Response> {
+  const auth = await requireOfficer(request, "memperbarui prakiraan cuaca BMKG");
+  if (!auth.ok) return auth.response;
+
+  const rate = checkRateLimit("weather-refresh", clientKeyFromRequest(request), { max: 12, windowMs: 10 * 60_000 });
+  if (!rate.allowed) {
+    return rateLimitResponse(
+      `Terlalu sering memperbarui cuaca BMKG. Coba lagi dalam ${rate.retryAfterSeconds} detik.`,
+      rate.retryAfterSeconds,
+    );
+  }
+
   try {
     const text = await request.text();
     const body = (text ? JSON.parse(text) : {}) as { adm4?: unknown };
-    if (body === null || typeof body !== "object" || Array.isArray(body)) return json({ error: "Body harus berupa objek JSON." }, 400);
+    if (body === null || typeof body !== "object" || Array.isArray(body)) {
+      return json({ error: "Body harus berupa objek JSON." }, 400);
+    }
     const adm4 = parseAdm4(body.adm4, false);
     const repository = getRepository();
     const before = await repository.snapshot();
     const codes = adm4 ? [adm4] : [...new Set(before.zones.map((zone) => zone.adm4_code))];
-    const readings: WeatherReading[] = [];
+    const readings = await Promise.all(codes.map((code) => getBmkgWeather(code, { force: true })));
     let updatedZones = 0;
-    for (const code of codes) {
-      const reading = await getBmkgWeather(code, { force: true });
-      readings.push(reading);
+    for (const reading of readings as WeatherReading[]) {
       updatedZones += await repository.applyWeather(reading);
     }
     return json({ ok: true, readings, updatedZones, snapshot: await repository.snapshot() });

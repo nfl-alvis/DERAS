@@ -33,6 +33,15 @@ type HomeViewProps = {
   onReport: () => void;
 };
 
+function formatWeatherSource(source: string) {
+  const normalized = source.toLowerCase();
+  if (normalized.includes("fallback")) return "cuaca fallback";
+  if (normalized.includes("cache")) return "cache BMKG";
+  if (normalized.includes("seed")) return "data demo lokal";
+  if (normalized.includes("bmkg")) return "BMKG";
+  return source;
+}
+
 function nearestZone(zones: ZoneSnapshot[], point: { lat: number; lng: number }) {
   if (zones.length === 0) return null;
   return zones.reduce((nearest, zone) =>
@@ -69,19 +78,19 @@ export function HomeView({ snapshot, loading, error, onRefresh, geolocation, pwa
                   {coordinates ? `${formatDistance(distance ?? 0)} dari titikmu` : "Zona demo terdekat pusat Malang"}
                 </span>
               </div>
-              <div className={`lapor-risk-badge lapor-risk-${zone.status}`}><span>{riskLabels[zone.status]}</span><small>Skor {zone.risk_score}/100</small></div>
+              <div className={`lapor-risk-badge lapor-risk-${zone.status}`}><span>{riskLabels[zone.status]}</span><small>Skor {zone.risk_score} · SIAGA ≥6</small></div>
             </div>
             <div className={`lapor-status-banner lapor-status-${zone.status}`}>
               {zone.status === "aman" ? <ShieldCheck size={23} aria-hidden="true" /> : <AlertTriangle size={23} aria-hidden="true" />}
               <div><strong>{riskLabels[zone.status]}</strong><p>{zone.status === "aman" ? "Aliran relatif normal. Tetap pantau perubahan cuaca." : zone.status === "waspada" ? "Ada faktor cuaca atau laporan yang perlu diwaspadai." : "Hindari area rawan dan ikuti arahan petugas setempat."}</p></div>
             </div>
-            {zone.is_simulated ? <div className="lapor-simulation-label"><Sparkles size={16} /> SIMULASI — bukan kondisi darurat aktual</div> : null}
+            {zone.is_simulated ? <div className="lapor-simulation-label"><Sparkles size={16} /> SIMULASI: bukan kondisi darurat aktual</div> : null}
             <dl className="lapor-risk-breakdown">
               <div><dt><CloudRain size={17} /> Cuaca efektif</dt><dd>{zone.effective_weather_condition} <span>+{zone.effective_rain_score}</span></dd></div>
               <div><dt><Camera size={17} /> Bobot laporan aktif</dt><dd>Sekitar 1 km <span>+{zone.report_weight}</span></dd></div>
             </dl>
             <p className="lapor-source-note">
-              {zone.is_simulated ? "Skenario curah hujan simulasi. " : zone.weather_source.toLowerCase().includes("fallback") ? "Cuaca fallback, bukan pengamatan BMKG langsung. " : `Sumber cuaca: ${zone.weather_source}. `}
+              {zone.is_simulated ? "Skenario curah hujan simulasi. " : zone.weather_source.toLowerCase().includes("fallback") ? "Cuaca fallback, bukan pengamatan BMKG langsung. " : `Sumber cuaca: ${formatWeatherSource(zone.weather_source)}. `}
               {distance !== null && distance > 1000 ? "Di luar radius 1 km zona; indikator ini hanya menunjukkan zona terdekat. " : ""}
               Diperbarui {formatDateTime(zone.updated_at)}.
             </p>

@@ -4,6 +4,7 @@ import { calculateZoneRisk } from "@/lib/risk";
 export interface LocalState {
   version: 1;
   mediaSecret: string;
+  sessionSecret?: string;
   statusTransitions: number;
   zones: ZoneSnapshot[];
   reports: Report[];

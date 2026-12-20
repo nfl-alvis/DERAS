@@ -27,7 +27,7 @@ export function VerificationCard({ result, onReset, onEdit, onHistory }: Verific
       <div className="lapor-result-heading">
         <span className="lapor-result-icon"><Icon size={26} aria-hidden="true" /></span>
         <div>
-          <p className="lapor-eyebrow">Hasil verifikasi AI</p>
+          <p className="lapor-eyebrow">{localFallback ? "Hasil penapisan lokal" : "Hasil verifikasi AI"}</p>
           <h2>{title}</h2>
         </div>
       </div>

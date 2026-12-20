@@ -17,6 +17,12 @@ export function distanceMeters(
   return 2 * EARTH_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+export function effectiveZoneRadius(zone: { radius_meters?: number | null }): number {
+  const value = Number(zone.radius_meters);
+  if (!Number.isFinite(value)) return 1000;
+  return Math.min(5000, Math.max(100, Math.round(value)));
+}
+
 export function reportRiskWeight(report: Pick<Report,
   "verification_status" | "status" | "issue_type" | "severity"
 >): number {
@@ -46,13 +52,14 @@ export interface RiskComponents {
 
 /** Geographic score: report.zone_id is deliberately not used. */
 export function calculateZoneRisk(
-  zone: Pick<ZoneSnapshot, "lat" | "lng" | "observed_rain_score" | "is_simulated">,
+  zone: Pick<ZoneSnapshot, "lat" | "lng" | "observed_rain_score" | "is_simulated"> & { radius_meters?: number },
   reports: Report[],
-  radiusMeters = 1000,
+  radiusMeters?: number,
 ): RiskComponents {
+  const radius = radiusMeters ?? effectiveZoneRadius(zone);
   const rainScore = zone.is_simulated ? 5 : zone.observed_rain_score;
   const reportWeight = reports.reduce((total, report) => {
-    if (distanceMeters(zone, report) > radiusMeters) return total;
+    if (distanceMeters(zone, report) > radius) return total;
     return total + reportRiskWeight(report);
   }, 0);
   const score = rainScore + reportWeight;

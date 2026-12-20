@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   description: "Pantau risiko drainase, cuaca BMKG, dan peringatan dini banjir hiper-lokal.",
 };
 
-export const viewport: Viewport = { themeColor: "#0a1117" };
+export const viewport: Viewport = { themeColor: "#0b0e10" };
 
 export default function DashboardLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return children;

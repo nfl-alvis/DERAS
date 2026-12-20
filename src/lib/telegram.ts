@@ -39,7 +39,7 @@ export async function deliverTelegramAlert(
   if (!claim.claimed) return { status: claim.delivery.status, duplicate: true };
 
   const simulationLabel = alert.triggered_by === "simulasi"
-    ? "[SIMULASI DEMO — BUKAN KEADAAN DARURAT AKTUAL]\n"
+    ? "[SIMULASI DEMO: BUKAN KEADAAN DARURAT AKTUAL]\n"
     : "[DERAS]\n";
   const zone = alert.zone_name ? `Zona: ${alert.zone_name}\n` : "";
   const controller = new AbortController();

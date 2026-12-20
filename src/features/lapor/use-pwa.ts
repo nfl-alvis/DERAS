@@ -20,7 +20,7 @@ export function usePwa(alerts: Alert[] | null) {
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
+      navigator.serviceWorker.register("/sw.js", { scope: "/app" }).catch(() => {
         // Pelaporan utama tetap berfungsi jika registrasi PWA diblokir browser.
       });
     }

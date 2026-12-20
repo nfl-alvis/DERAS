@@ -1,9 +1,15 @@
 import type { WeatherReading } from "@/types/deras";
 import { parseAdm4 } from "@/lib/validation";
 
-const CACHE_MS = 15 * 60_000;
+const DEFAULT_CACHE_MINUTES = 15;
 const DEFAULT_BMKG_URL = "https://api.bmkg.go.id/publik/prakiraan-cuaca";
 const cache = new Map<string, WeatherReading>();
+
+export function getWeatherCacheMs(): number {
+  const configured = Number(process.env.BMKG_CACHE_MINUTES);
+  const minutes = Number.isFinite(configured) && configured > 0 ? Math.min(180, configured) : DEFAULT_CACHE_MINUTES;
+  return Math.round(minutes * 60_000);
+}
 
 export function rainScoreForCondition(condition: string): number {
   const value = condition.toLocaleLowerCase("id-ID");
@@ -91,18 +97,31 @@ export function selectNextThreeHourForecast(payload: unknown, now = new Date()):
   };
 }
 
-function fallbackReading(adm4: string, now = new Date()): WeatherReading {
-  const hash = [...adm4].reduce((sum, character) => sum + character.charCodeAt(0), 0);
-  const conditions = ["Berawan (Fallback)", "Hujan Ringan (Fallback)", "Berawan (Fallback)", "Hujan Sedang (Fallback)"];
-  const condition = conditions[(hash + Math.floor(now.getTime() / 3_600_000)) % conditions.length];
+/**
+ * Safe fallback: never synthesizes heavy rain that could trigger false SIAGA
+ * alerts during a BMKG outage. Keeps the last known reading if available,
+ * otherwise defaults to neutral rain_score = 1 labeled explicitly as fallback.
+ */
+function fallbackReading(adm4: string, now = new Date(), lastKnown?: WeatherReading): WeatherReading {
+  const ttlMs = getWeatherCacheMs();
+  if (lastKnown) {
+    return {
+      ...lastKnown,
+      condition: lastKnown.condition.includes("(Fallback)")
+        ? lastKnown.condition
+        : `${lastKnown.condition} (Fallback)`,
+      observed_at: lastKnown.observed_at,
+      expires_at: new Date(now.getTime() + ttlMs).toISOString(),
+      source: "fallback",
+      forecast_hours: 3,
+    };
+  }
   return {
     adm4,
-    condition,
-    rain_score: rainScoreForCondition(condition),
-    temperature_c: condition.includes("Hujan") ? 24 : 27,
-    humidity_percent: condition.includes("Hujan") ? 88 : 76,
+    condition: "Data cuaca belum tersedia (Fallback)",
+    rain_score: 1,
     observed_at: now.toISOString(),
-    expires_at: new Date(now.getTime() + CACHE_MS).toISOString(),
+    expires_at: new Date(now.getTime() + ttlMs).toISOString(),
     source: "fallback",
     forecast_hours: 3,
   };
@@ -142,14 +161,14 @@ export async function getBmkgWeather(
       temperature_c: forecast.temperature_c,
       humidity_percent: forecast.humidity_percent,
       observed_at: now.toISOString(),
-      expires_at: new Date(now.getTime() + CACHE_MS).toISOString(),
+      expires_at: new Date(now.getTime() + getWeatherCacheMs()).toISOString(),
       source: "bmkg",
       forecast_hours: 3,
     };
     cache.set(adm4, reading);
     return reading;
   } catch {
-    return fallbackReading(adm4, now);
+    return fallbackReading(adm4, now, cached);
   } finally {
     clearTimeout(timeout);
   }

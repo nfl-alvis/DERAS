@@ -41,9 +41,9 @@ export const FOCUS_STATIONS: Point3[] = [
   [0, -0.4, 3.9],
   [0.1, -0.65, -1.4],
   [0, -0.7, -7.5],
-  [0, -0.6, -12.5],
-  [0, 0.2, -17],
-  [0, 0.6, -20],
+  [0, -0.5, -13.5],
+  [0, 0.65, -21],
+  [0, 1.35, -24.5],
 ];
 
 export function distanceToNearestBar(x: number) {

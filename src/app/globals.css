@@ -9,8 +9,8 @@
 }
 
 * { box-sizing: border-box; }
-      html { font-family: var(--font-work-sans), Inter, "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif; }
-body { margin: 0; background: #f8fafc; color: #0f172a; }
+html { font-family: var(--font-work-sans), ui-sans-serif, system-ui, sans-serif; }
+body { margin: 0; background: #0b1012; color: #141b1d; }
 a { color: inherit; text-decoration: none; }
 button, input, textarea, select { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
@@ -24,19 +24,29 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   left: 50%;
   top: 12px;
   display: flex;
-  gap: 4px;
+  gap: 2px;
   transform: translateX(-50%);
-  border: 1px solid #334155;
-  border-radius: 12px;
-  background: #0f172ae8;
-  padding: 4px;
-  box-shadow: 0 8px 24px #02061744;
-  backdrop-filter: blur(12px);
+  border: 1px solid #2b3539;
+  border-radius: 4px;
+  background: rgb(11 16 18 / 92%);
+  padding: 3px;
+  backdrop-filter: blur(10px);
 }
-.quick-launch a { border-radius: 8px; padding: 7px 12px; color: #e2e8f0; font-size: 12px; font-weight: 700; white-space: nowrap; }
-.quick-launch a:hover, .quick-launch a:focus-visible { background: #0284c7; outline: none; }
+.quick-launch a {
+  border-radius: 2px;
+  padding: 6px 12px;
+  color: #d6dbd9;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.quick-launch a:hover, .quick-launch a:focus-visible {
+  background: #233034;
+  color: #f4f2ec;
+  outline: none;
+}
 
 @media (max-width: 640px) {
   .quick-launch { top: auto; bottom: 8px; }
-  .quick-launch a { padding: 6px 10px; }
+  .quick-launch a { padding: 6px 10px; font-size: 11px; }
 }

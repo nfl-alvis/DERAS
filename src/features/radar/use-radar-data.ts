@@ -63,7 +63,7 @@ export function useRadarData() {
           incoming.slice(0, 2).forEach((alert) => {
             try {
               const notification = new Notification(alert.title, {
-                body: `${alert.zone_name ? `${alert.zone_name} — ` : ""}${alert.message}`,
+                body: `${alert.zone_name ? `${alert.zone_name}: ` : ""}${alert.message}`,
                 tag: `deras-${alert.id}`,
               });
               window.setTimeout(() => notification.close(), 12_000);

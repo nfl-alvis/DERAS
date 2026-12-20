@@ -1,4 +1,7 @@
 import { json, serverError } from "@/lib/api";
+import { lookupOfficerSession } from "@/lib/auth";
+import { projectReportsForViewer } from "@/lib/privacy";
+import { checkReportRateLimit, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
 import { getRepository } from "@/lib/repository";
 import { InputValidationError, validateReportForm } from "@/lib/validation";
 import { responseMessage, verifyReportImage } from "@/lib/verification";
@@ -8,9 +11,11 @@ import type { ReportResponse } from "@/types/deras";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(): Promise<Response> {
+export async function GET(request: Request): Promise<Response> {
   try {
-    return json(await getRepository().listReports());
+    const { session } = await lookupOfficerSession(request);
+    const reports = await getRepository().listReports();
+    return json(projectReportsForViewer(reports, Boolean(session)));
   } catch (error) {
     return serverError(error);
   }
@@ -18,6 +23,14 @@ export async function GET(): Promise<Response> {
 
 export async function POST(request: Request): Promise<Response> {
   try {
+    const rate = checkReportRateLimit(clientKeyFromRequest(request));
+    if (!rate.allowed) {
+      return rateLimitResponse(
+        `Terlalu banyak percobaan pengiriman laporan. Silakan coba lagi dalam ${rate.retryAfterSeconds} detik.`,
+        rate.retryAfterSeconds,
+      );
+    }
+
     const contentType = request.headers.get("content-type") || "";
     if (!contentType.toLowerCase().startsWith("multipart/form-data")) {
       return json({ error: "Gunakan multipart/form-data dengan foto, koordinat, dan deskripsi." }, 400);
@@ -25,6 +38,24 @@ export async function POST(request: Request): Promise<Response> {
     const input = await validateReportForm(await request.formData());
     const result = await verifyReportImage(input.bytes, input.mime, input.description);
     const repository = getRepository();
+
+    if (result.verificationStatus === "verified") {
+      const duplicate = await repository.findNearbyDuplicate(
+        input.lat,
+        input.lng,
+        result.verification.issue_type,
+      );
+      if (duplicate) {
+        return json(
+          {
+            error: "Laporan serupa di lokasi ini sudah tercatat dalam 10 menit terakhir. Pantau statusnya di peta Radar.",
+            duplicateId: duplicate.id,
+          },
+          409,
+        );
+      }
+    }
+
     const alertBaseline = await captureTelegramAlertBaseline(repository);
     const report = await repository.createReport({
       ...input,

@@ -1,6 +1,6 @@
 {
   "id": "/app",
-  "name": "DERAS Lapor — Radar Drainase Warga",
+  "name": "DERAS Lapor: Radar Drainase Warga",
   "short_name": "DERAS Lapor",
   "description": "Laporkan drainase tersumbat dan genangan dengan kamera, GPS, serta verifikasi AI.",
   "lang": "id-ID",
@@ -9,8 +9,8 @@
   "scope": "/app",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#f5f8f7",
-  "theme_color": "#0b514c",
+  "background_color": "#f2f0eb",
+  "theme_color": "#14332b",
   "categories": ["utilities", "weather", "social"],
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

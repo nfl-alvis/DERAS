@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Bell, BellOff, CheckCheck, Megaphone, ShieldAlert } from "lucide-react";
 import type { Alert } from "@/types/deras";
 import { formatDateTime, relativeTime } from "./formatters";
@@ -10,13 +10,27 @@ interface AlertCenterProps {
   alerts: Alert[];
 }
 
+const PAGE_SIZE = 12;
+
 export default function AlertCenter({ alerts }: AlertCenterProps) {
-  const supported = typeof window !== "undefined" && "Notification" in window;
-  const [permission, setPermission] = useState<NotificationPermission | "unsupported">(() => supported ? Notification.permission : "unsupported");
+  const [permission, setPermission] = useState<NotificationPermission | "unsupported">("default");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      if (typeof window === "undefined" || !("Notification" in window)) {
+        setPermission("unsupported");
+      } else {
+        setPermission(Notification.permission);
+      }
+    });
+  }, []);
+
   const sorted = [...alerts].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  const displayed = sorted.slice(0, visibleCount);
 
   const requestPermission = async () => {
-    if (!supported) return;
+    if (typeof window === "undefined" || !("Notification" in window)) return;
     try {
       setPermission(await Notification.requestPermission());
     } catch {
@@ -35,7 +49,7 @@ export default function AlertCenter({ alerts }: AlertCenterProps) {
         {permission === "granted" && <CheckCheck size={20} aria-label="Izin diberikan" />}
       </div>
       <div className={styles.alertList}>
-        {sorted.length > 0 ? sorted.slice(0, 12).map((alert) => (
+        {displayed.length > 0 ? displayed.map((alert) => (
           <article key={alert.id} className={`${styles.alertCard} ${alert.severity === "siaga" ? styles.alertCritical : styles.alertWarning}`}>
             <div className={styles.alertIcon}>{alert.severity === "siaga" ? <ShieldAlert size={22} aria-hidden="true" /> : <Megaphone size={22} aria-hidden="true" />}</div>
             <div className={styles.alertBody}>
@@ -49,7 +63,13 @@ export default function AlertCenter({ alerts }: AlertCenterProps) {
           <div className={styles.emptyAlerts}><ShieldAlert size={32} aria-hidden="true" /><h3>Belum ada alert</h3><p>Alert dibuat otomatis ketika skor zona memasuki ambang peringatan.</p></div>
         )}
       </div>
-      {sorted.length > 12 && <p className={styles.historyNote}>Menampilkan 12 alert terbaru dari {sorted.length} riwayat.</p>}
+      {sorted.length > visibleCount && (
+        <div className={styles.paginationRow}>
+          <button type="button" className={styles.loadMoreBtn} onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}>
+            Tampilkan lebih banyak ({sorted.length - visibleCount} tersisa)
+          </button>
+        </div>
+      )}
     </section>
   );
 }

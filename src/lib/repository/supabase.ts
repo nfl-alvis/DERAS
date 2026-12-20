@@ -1,9 +1,30 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { Alert, DashboardSnapshot, Report, WeatherReading, ZoneSnapshot } from "@/types/deras";
 import { randomUUID } from "node:crypto";
-import { nearestZone } from "@/lib/risk";
+import type {
+  Alert,
+  CreateZoneRequest,
+  DashboardSnapshot,
+  IssueType,
+  ManagedReportStatus,
+  Report,
+  ReportStatus,
+  ReportStatusEntry,
+  UpdateZoneRequest,
+  VerificationMode,
+  WeatherReading,
+  ZoneSnapshot,
+} from "@/types/deras";
+import { distanceMeters, effectiveZoneRadius, nearestZone } from "@/lib/risk";
 import { extensionForMime } from "@/lib/validation";
-import type { CreateReportInput, DeliveryRecord, DerasRepository, SimulationResult } from "@/lib/repository/types";
+import type {
+  CreateReportInput,
+  DeliveryRecord,
+  DerasRepository,
+  ModerateReportInput,
+  SimulationResult,
+} from "@/lib/repository/types";
+
+const STALE_PENDING_DELIVERY_MS = 2 * 60_000;
 
 function hasRealSecret(value: string | undefined): value is string {
   return Boolean(value && value.trim().length >= 20 && !/replace-with|your-project|example/i.test(value));
@@ -39,16 +60,65 @@ function assertNoError(error: { message: string } | null): void {
 }
 
 function reportColumns(): string {
-  return "id,zone_id,reporter_name,lat,lng,image_url,description,verification_status,ai_verified,issue_type,severity,ai_confidence,ai_summary,recommended_action,rejection_reason,ai_model,status,is_demo,resolved_at,created_at,updated_at";
+  return "id,zone_id,reporter_name,lat,lng,image_url,description,verification_status,ai_verified,issue_type,severity,ai_confidence,ai_summary,recommended_action,rejection_reason,ai_model,ai_raw_response,status,is_demo,resolved_at,created_at,updated_at";
 }
 
-async function signReports(rows: Report[]): Promise<Report[]> {
-  const admin = getSupabaseAdmin();
-  return Promise.all(rows.map(async (report) => {
-    if (report.image_url.startsWith("/") || /^https?:\/\//.test(report.image_url)) return report;
-    const { data, error } = await admin.storage.from("report-photos").createSignedUrl(report.image_url, 3600);
+type RawReportRow = Report & { ai_raw_response?: { verification_mode?: unknown } | null };
+
+export function normalizeSupabaseReportRow(row: RawReportRow, history?: ReportStatusEntry[]): Report {
+  const rawMode = row.ai_raw_response?.verification_mode;
+  const verification_mode: VerificationMode | undefined =
+    rawMode === "gemini" || rawMode === "local-fallback"
+      ? rawMode
+      : row.ai_model?.includes("gemini")
+        ? "gemini"
+        : row.ai_model
+          ? "local-fallback"
+          : undefined;
+  const cleaned = { ...row } as RawReportRow;
+  delete cleaned.ai_raw_response;
+  return {
+    ...cleaned,
+    verification_mode,
+    ...(history && history.length > 0 ? { status_history: history } : {}),
+  };
+}
+
+async function fetchStatusHistory(admin: SupabaseClient, ids: string[]): Promise<Map<string, ReportStatusEntry[]>> {
+  const grouped = new Map<string, ReportStatusEntry[]>();
+  if (ids.length === 0) return grouped;
+  try {
+    const { data, error } = await admin
+      .from("report_status_history")
+      .select("report_id,new_status,actor,note,created_at")
+      .in("report_id", ids)
+      .order("created_at", { ascending: true });
+    if (error || !data) return grouped;
+    for (const row of data as Array<{ report_id: string; new_status: ReportStatus; actor: string; note: string | null; created_at: string }>) {
+      const list = grouped.get(row.report_id) ?? [];
+      list.push({
+        status: row.new_status,
+        at: row.created_at,
+        actor: row.actor,
+        ...(row.note ? { note: row.note } : {}),
+      });
+      grouped.set(row.report_id, list.slice(-20));
+    }
+  } catch {
+    // Migration 202612210001_report_status_audit.sql may not yet be applied on older deployments.
+  }
+  return grouped;
+}
+
+async function signAndNormalizeReports(admin: SupabaseClient, rows: RawReportRow[]): Promise<Report[]> {
+  if (rows.length === 0) return [];
+  const historyMap = await fetchStatusHistory(admin, rows.map((row) => row.id));
+  return Promise.all(rows.map(async (row) => {
+    const normalized = normalizeSupabaseReportRow(row, historyMap.get(row.id));
+    if (normalized.image_url.startsWith("/") || /^https?:\/\//.test(normalized.image_url)) return normalized;
+    const { data, error } = await admin.storage.from("report-photos").createSignedUrl(normalized.image_url, 3600);
     if (error || !data?.signedUrl) throw new Error(`Supabase Storage: ${error?.message || "signed URL tidak tersedia"}`);
-    return { ...report, image_url: data.signedUrl };
+    return { ...normalized, image_url: data.signedUrl };
   }));
 }
 
@@ -56,8 +126,8 @@ export class SupabaseRepository implements DerasRepository {
   readonly mode = "supabase" as const;
   private readonly admin: SupabaseClient;
 
-  constructor() {
-    this.admin = getSupabaseAdmin();
+  constructor(adminClient?: SupabaseClient) {
+    this.admin = adminClient ?? getSupabaseAdmin();
   }
 
   async snapshot(): Promise<DashboardSnapshot> {
@@ -71,19 +141,46 @@ export class SupabaseRepository implements DerasRepository {
     assertNoError(alertsResult.error);
     const zones = (zonesResult.data || []) as ZoneSnapshot[];
     const zoneNames = new Map(zones.map((zone) => [zone.id, zone.name]));
-    const reports = await signReports((reportsResult.data || []) as unknown as Report[]);
+    const reports = await signAndNormalizeReports(this.admin, (reportsResult.data || []) as unknown as RawReportRow[]);
     const alerts = ((alertsResult.data || []) as Alert[]).map((alert) => ({ ...alert, zone_name: zoneNames.get(alert.zone_id) }));
     return { zones, reports, alerts, mode: "supabase", updated_at: new Date().toISOString() };
   }
 
   async listReports(): Promise<Report[]> {
-    const { data, error } = await this.admin.from("reports").select(reportColumns()).eq("verification_status", "verified").order("created_at", { ascending: false }).limit(200);
+    const { data, error } = await this.admin
+      .from("reports")
+      .select(reportColumns())
+      .eq("verification_status", "verified")
+      .order("created_at", { ascending: false })
+      .limit(200);
     assertNoError(error);
-    return signReports((data || []) as unknown as Report[]);
+    return signAndNormalizeReports(this.admin, (data || []) as unknown as RawReportRow[]);
+  }
+
+  async listReviewReports(): Promise<Report[]> {
+    const { data, error } = await this.admin
+      .from("reports")
+      .select(reportColumns())
+      .eq("verification_status", "review_required")
+      .order("created_at", { ascending: false })
+      .limit(100);
+    assertNoError(error);
+    return signAndNormalizeReports(this.admin, (data || []) as unknown as RawReportRow[]);
   }
 
   async listAlerts(): Promise<Alert[]> {
-    return (await this.snapshot()).alerts;
+    const { data, error } = await this.admin
+      .from("alerts")
+      .select("id,zone_id,title,message,severity,risk_score,triggered_by,created_at,zones(name)")
+      .order("created_at", { ascending: false })
+      .limit(100);
+    assertNoError(error);
+    return ((data || []) as Array<Alert & { zones?: { name?: string } | null }>).map((row) => {
+      const rest = { ...row } as Alert & { zones?: { name?: string } | null };
+      const zoneName = rest.zones?.name;
+      delete rest.zones;
+      return { ...rest, zone_name: zoneName };
+    });
   }
 
   async createReport(input: CreateReportInput): Promise<Report> {
@@ -128,8 +225,183 @@ export class SupabaseRepository implements DerasRepository {
       await this.admin.storage.from("report-photos").remove([key]);
       throw new Error(`Supabase: ${error.message}`);
     }
-    const [signed] = await signReports([data as unknown as Report]);
+    const [signed] = await signAndNormalizeReports(this.admin, [data as unknown as RawReportRow]);
     return signed;
+  }
+
+  async findNearbyDuplicate(
+    lat: number,
+    lng: number,
+    issueType: IssueType,
+    windowMinutes = 10,
+    radiusMeters = 30,
+  ): Promise<Report | null> {
+    const since = new Date(Date.now() - windowMinutes * 60_000).toISOString();
+    const { data, error } = await this.admin
+      .from("reports")
+      .select(reportColumns())
+      .eq("verification_status", "verified")
+      .eq("issue_type", issueType)
+      .in("status", ["aktif", "ditangani"])
+      .gte("created_at", since)
+      .limit(50);
+    assertNoError(error);
+    const match = ((data || []) as unknown as RawReportRow[]).find((report) => distanceMeters({ lat, lng }, report) <= radiusMeters);
+    if (!match) return null;
+    const [signed] = await signAndNormalizeReports(this.admin, [match]);
+    return signed;
+  }
+
+  async updateReportStatus(
+    id: string,
+    status: ManagedReportStatus,
+    note?: string,
+    actor = "petugas",
+  ): Promise<Report | null> {
+    const now = new Date().toISOString();
+    const { data, error } = await this.admin
+      .from("reports")
+      .update({
+        status,
+        resolved_at: status === "selesai" ? now : null,
+        updated_at: now,
+      })
+      .eq("id", id)
+      .eq("verification_status", "verified")
+      .select(reportColumns())
+      .maybeSingle();
+    assertNoError(error);
+    if (!data) return null;
+    await this.admin.from("report_status_history").insert({
+      report_id: id,
+      new_status: status,
+      actor,
+      note: note?.trim() || null,
+    }).then(() => undefined, () => undefined);
+    const [signed] = await signAndNormalizeReports(this.admin, [data as unknown as RawReportRow]);
+    return signed;
+  }
+
+  async moderateReport(id: string, input: ModerateReportInput): Promise<Report | null> {
+    const now = new Date().toISOString();
+    const cleanNote = input.note?.trim();
+    const updatePayload =
+      input.action === "approve"
+        ? {
+            verification_status: "verified",
+            ai_verified: true,
+            status: "aktif",
+            issue_type: input.issue_type ?? "drainase_tersumbat",
+            severity: input.severity ?? "ringan",
+            rejection_reason: null,
+            ai_verified_at: now,
+            updated_at: now,
+          }
+        : {
+            verification_status: "rejected",
+            ai_verified: false,
+            status: "ditolak",
+            severity: null,
+            rejection_reason: cleanNote || "Ditolak melalui tinjauan petugas.",
+            updated_at: now,
+          };
+    const { data, error } = await this.admin
+      .from("reports")
+      .update(updatePayload)
+      .eq("id", id)
+      .eq("verification_status", "review_required")
+      .select(reportColumns())
+      .maybeSingle();
+    assertNoError(error);
+    if (!data) return null;
+    await this.admin.from("report_status_history").insert({
+      report_id: id,
+      new_status: input.action === "approve" ? "aktif" : "ditolak",
+      actor: input.actor,
+      note: cleanNote || (input.action === "approve" ? "Disetujui melalui tinjauan petugas." : "Ditolak melalui tinjauan petugas."),
+    }).then(() => undefined, () => undefined);
+    const [signed] = await signAndNormalizeReports(this.admin, [data as unknown as RawReportRow]);
+    return signed;
+  }
+
+  async deleteReport(id: string): Promise<boolean> {
+    const { data: existing, error: fetchError } = await this.admin
+      .from("reports")
+      .select("id,image_url")
+      .eq("id", id)
+      .maybeSingle();
+    assertNoError(fetchError);
+    if (!existing) return false;
+    const { error } = await this.admin.from("reports").delete().eq("id", id);
+    assertNoError(error);
+    const key = (existing as { image_url: string }).image_url;
+    if (key && !key.startsWith("/") && !/^https?:\/\//.test(key)) {
+      await this.admin.storage.from("report-photos").remove([key]).then(() => undefined, () => undefined);
+    }
+    return true;
+  }
+
+  async createZone(input: CreateZoneRequest): Promise<ZoneSnapshot> {
+    const { data, error } = await this.admin
+      .from("zones")
+      .insert({
+        name: input.name,
+        district: input.district,
+        city: input.city,
+        adm4_code: input.adm4_code,
+        lat: input.lat,
+        lng: input.lng,
+        radius_meters: effectiveZoneRadius({ radius_meters: input.radius_meters }),
+        weather_source: "manual",
+      })
+      .select("id")
+      .single();
+    if (error?.code === "23505") throw new Error(`DUPLICATE_ADM4:${input.adm4_code}`);
+    assertNoError(error);
+    const { data: created, error: readError } = await this.admin
+      .from("zone_snapshots")
+      .select("id,name,district,city,adm4_code,lat,lng,radius_meters,observed_weather_condition,observed_rain_score,effective_weather_condition,effective_rain_score,report_weight,risk_score,status,weather_source,weather_observed_at,weather_expires_at,is_simulated,simulation_started_at,updated_at")
+      .eq("id", (data as { id: string }).id)
+      .single();
+    assertNoError(readError);
+    return created as ZoneSnapshot;
+  }
+
+  async updateZone(id: string, input: UpdateZoneRequest): Promise<ZoneSnapshot | null> {
+    const payload: Record<string, unknown> = {};
+    if (input.name !== undefined) payload.name = input.name;
+    if (input.district !== undefined) payload.district = input.district;
+    if (input.city !== undefined) payload.city = input.city;
+    if (input.adm4_code !== undefined) payload.adm4_code = input.adm4_code;
+    if (input.lat !== undefined) payload.lat = input.lat;
+    if (input.lng !== undefined) payload.lng = input.lng;
+    if (input.radius_meters !== undefined) payload.radius_meters = effectiveZoneRadius({ radius_meters: input.radius_meters });
+    if (Object.keys(payload).length === 0) {
+      const { data, error } = await this.admin
+        .from("zone_snapshots")
+        .select("id,name,district,city,adm4_code,lat,lng,radius_meters,observed_weather_condition,observed_rain_score,effective_weather_condition,effective_rain_score,report_weight,risk_score,status,weather_source,weather_observed_at,weather_expires_at,is_simulated,simulation_started_at,updated_at")
+        .eq("id", id)
+        .maybeSingle();
+      assertNoError(error);
+      return (data as ZoneSnapshot | null) ?? null;
+    }
+    const { data, error } = await this.admin.from("zones").update(payload).eq("id", id).select("id").maybeSingle();
+    if (error?.code === "23505") throw new Error(`DUPLICATE_ADM4:${input.adm4_code}`);
+    assertNoError(error);
+    if (!data) return null;
+    const { data: updated, error: readError } = await this.admin
+      .from("zone_snapshots")
+      .select("id,name,district,city,adm4_code,lat,lng,radius_meters,observed_weather_condition,observed_rain_score,effective_weather_condition,effective_rain_score,report_weight,risk_score,status,weather_source,weather_observed_at,weather_expires_at,is_simulated,simulation_started_at,updated_at")
+      .eq("id", id)
+      .single();
+    assertNoError(readError);
+    return updated as ZoneSnapshot;
+  }
+
+  async deleteZone(id: string): Promise<boolean> {
+    const { data, error } = await this.admin.from("zones").delete().eq("id", id).select("id").maybeSingle();
+    assertNoError(error);
+    return Boolean(data);
   }
 
   async setSimulation(enabled: boolean, zoneIds?: string[]): Promise<SimulationResult> {
@@ -160,37 +432,64 @@ export class SupabaseRepository implements DerasRepository {
   }
 
   async getAlert(id: string): Promise<Alert | null> {
-    const { data, error } = await this.admin.from("alerts").select("id,zone_id,title,message,severity,risk_score,triggered_by,created_at,zones(name)").eq("id", id).maybeSingle();
+    const { data, error } = await this.admin
+      .from("alerts")
+      .select("id,zone_id,title,message,severity,risk_score,triggered_by,created_at,zones(name)")
+      .eq("id", id)
+      .maybeSingle();
     assertNoError(error);
     if (!data) return null;
     const row = data as Alert & { zones?: { name?: string } | null };
     return { ...row, zone_name: row.zones?.name };
   }
 
-  private async delivery(alertId: string, target: string): Promise<DeliveryRecord | null> {
-    const { data, error } = await this.admin.from("alert_deliveries").select("id,alert_id,status,attempt_count").eq("alert_id", alertId).eq("channel", "telegram").eq("target", target).maybeSingle();
+  private async delivery(alertId: string, target: string): Promise<(DeliveryRecord & { updated_at?: string }) | null> {
+    const { data, error } = await this.admin
+      .from("alert_deliveries")
+      .select("id,alert_id,status,attempt_count,updated_at")
+      .eq("alert_id", alertId)
+      .eq("channel", "telegram")
+      .eq("target", target)
+      .maybeSingle();
     assertNoError(error);
-    return data as DeliveryRecord | null;
+    return data as (DeliveryRecord & { updated_at?: string }) | null;
   }
 
   async claimTelegramDelivery(alertId: string, target: string): Promise<{ claimed: boolean; delivery: DeliveryRecord }> {
     const existing = await this.delivery(alertId, target);
-    if (existing && (existing.status === "sent" || existing.status === "pending")) return { claimed: false, delivery: existing };
-    if (!existing) {
-      const { data, error } = await this.admin.from("alert_deliveries").insert({ alert_id: alertId, channel: "telegram", target, status: "pending", attempt_count: 1 }).select("id,alert_id,status,attempt_count").single();
-      if (error) {
+    if (existing) {
+      const pendingTooLong =
+        existing.status === "pending" &&
+        Boolean(existing.updated_at) &&
+        Date.now() - Date.parse(existing.updated_at as string) > STALE_PENDING_DELIVERY_MS;
+      if (existing.status === "sent" || (existing.status === "pending" && !pendingTooLong)) {
+        return { claimed: false, delivery: existing };
+      }
+      const allowedFrom = pendingTooLong ? "pending" : "failed";
+      const { data, error } = await this.admin
+        .from("alert_deliveries")
+        .update({ status: "pending", attempt_count: existing.attempt_count + 1, last_error: null, sent_at: null })
+        .eq("id", existing.id)
+        .eq("status", allowedFrom)
+        .select("id,alert_id,status,attempt_count")
+        .maybeSingle();
+      assertNoError(error);
+      if (!data) {
         const raced = await this.delivery(alertId, target);
-        if (raced) return { claimed: false, delivery: raced };
-        throw new Error(`Supabase: ${error.message}`);
+        if (!raced) throw new Error("Pengiriman Telegram menghilang saat sedang diproses.");
+        return { claimed: false, delivery: raced };
       }
       return { claimed: true, delivery: data as DeliveryRecord };
     }
-    const { data, error } = await this.admin.from("alert_deliveries").update({ status: "pending", attempt_count: existing.attempt_count + 1, last_error: null, sent_at: null }).eq("id", existing.id).eq("status", "failed").select("id,alert_id,status,attempt_count").maybeSingle();
-    assertNoError(error);
-    if (!data) {
+    const { data, error } = await this.admin
+      .from("alert_deliveries")
+      .insert({ alert_id: alertId, channel: "telegram", target, status: "pending", attempt_count: 1 })
+      .select("id,alert_id,status,attempt_count")
+      .single();
+    if (error) {
       const raced = await this.delivery(alertId, target);
-      if (!raced) throw new Error("Pengiriman Telegram menghilang saat sedang diproses.");
-      return { claimed: false, delivery: raced };
+      if (raced) return { claimed: false, delivery: raced };
+      throw new Error(`Supabase: ${error.message}`);
     }
     return { claimed: true, delivery: data as DeliveryRecord };
   }

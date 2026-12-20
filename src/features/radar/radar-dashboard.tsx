@@ -1,25 +1,29 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { ArrowRight, CloudRain, Database, LoaderCircle, MapPin, Radar, RefreshCw, ShieldAlert, TriangleAlert, Waves, X } from "lucide-react";
 import type { Report } from "@/types/deras";
 import AlertCenter from "./alert-center";
+import { OfficerAuthButton, OfficerLoginModal, useOfficerSession } from "./officer-auth";
 import { CurrentZoneRail } from "./operations-panels";
 import ReportDetail from "./report-detail";
 import ReportFeed from "./report-feed";
 import SimulationPanel from "./simulation-panel";
+import ZoneManager from "./zone-manager";
 import { formatTime, relativeTime } from "./formatters";
 import { useRadarData } from "./use-radar-data";
 import styles from "./radar.module.css";
 
 const RadarMap = dynamic(() => import("./radar-map"), {
   ssr: false,
-  loading: () => <div className={styles.mapLoading} role="status"><LoaderCircle size={24} className="animate-spin" aria-hidden="true" /><span>Memuat peta wilayah…</span></div>,
+  loading: () => <div className={styles.mapLoading} role="status"><LoaderCircle size={24} className="animate-spin" aria-hidden="true" /><span>Memuat peta wilayah...</span></div>,
 });
 
 export default function RadarDashboard() {
   const { snapshot, loading, refreshing, error, newAlerts, realtime, refresh, applySnapshot, dismissAlert } = useRadarData();
+  const officer = useOfficerSession();
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [selectedReport, setSelectedReport] = useState<Report | null>(null);
   const closeReport = useCallback(() => setSelectedReport(null), []);
@@ -57,16 +61,28 @@ export default function RadarDashboard() {
       <a href="#radar-main" className={styles.skipLink}>Lewati ke peta dan data utama</a>
       <header className={styles.commandHeader}>
         <div className={styles.brandBlock}>
-          <span className={styles.brandMark}><Waves size={28} strokeWidth={1.8} aria-hidden="true" /></span>
-          <div className={styles.brandName}><strong>DERAS <span>Radar</span></strong><p>Deteksi Risiko Air &amp; Saluran</p></div>
+          <Link href="/" className={styles.brandHomeLink} aria-label="DERAS, kembali ke beranda">
+            <span className={styles.brandMark}><Waves size={28} strokeWidth={1.8} aria-hidden="true" /></span>
+            <div className={styles.brandName}><strong>DERAS <span>Radar</span></strong><p>Deteksi Risiko Air &amp; Saluran</p></div>
+          </Link>
         </div>
-        <div className={styles.headerSpacer} aria-hidden="true" />
+        <nav className={styles.headerNav} aria-label="Navigasi antar antarmuka DERAS">
+          <Link href="/">Beranda</Link>
+          <Link href="/dashboard" aria-current="page">Radar</Link>
+          <Link href="/app">Lapor</Link>
+        </nav>
         <div className={styles.headerActions}>
           <div className={styles.connectionStatus}>
             <span><i className={snapshot.mode === "supabase" ? styles.onlineDot : styles.localDot} />{snapshot.mode === "supabase" ? "Supabase" : "Data lokal"}</span>
             <small>{realtime === "active" ? "Realtime + polling" : "Polling 4 detik"}</small>
           </div>
           <div className={styles.syncTime}><span>Sinkronisasi terakhir</span><time dateTime={snapshot.updated_at}>{formatTime(snapshot.updated_at)}</time></div>
+          <OfficerAuthButton
+            session={officer.session}
+            loading={officer.loading}
+            onOpen={officer.openModal}
+            onLogout={officer.logout}
+          />
           <button type="button" className={styles.refreshButton} onClick={() => void refresh()} disabled={refreshing} aria-label="Muat ulang snapshot sekarang" title="Muat ulang snapshot">
             <RefreshCw size={19} className={refreshing ? "animate-spin" : ""} aria-hidden="true" /><span>Muat ulang</span>
           </button>
@@ -131,13 +147,32 @@ export default function RadarDashboard() {
               <span>Area: radius risiko · Titik: laporan warga</span>
             </div>
           </section>
-          <CurrentZoneRail key={effectiveSelectedZoneId ?? "empty"} zone={selectedZone} zones={zones} reports={reports} selectedZoneId={effectiveSelectedZoneId} referenceTime={snapshot.updated_at} onSelectZone={setSelectedZoneId} onOpenReport={setSelectedReport} />
+          <CurrentZoneRail
+            key={effectiveSelectedZoneId ?? "empty"}
+            zone={selectedZone}
+            zones={zones}
+            reports={reports}
+            alerts={alerts}
+            selectedZoneId={effectiveSelectedZoneId}
+            referenceTime={snapshot.updated_at}
+            onSelectZone={setSelectedZoneId}
+            onOpenReport={setSelectedReport}
+            onSnapshot={applySnapshot}
+            onAuthRequired={officer.openModal}
+          />
         </div>
 
         <SimulationPanel zones={zones} onSnapshot={applySnapshot} />
+        <ZoneManager zones={zones} onSnapshot={applySnapshot} onAuthRequired={officer.openModal} />
 
         <div className={styles.secondaryGrid}>
-          <ReportFeed reports={reports} zones={zones} onOpenReport={setSelectedReport} />
+          <ReportFeed
+            reports={reports}
+            zones={zones}
+            officerAuthenticated={officer.authenticated}
+            onAuthRequired={officer.openModal}
+            onOpenReport={setSelectedReport}
+          />
           <AlertCenter alerts={alerts} />
         </div>
       </main>
@@ -147,7 +182,33 @@ export default function RadarDashboard() {
         <p>Informasi untuk respons awal. Selalu konfirmasi kondisi lapangan sebelum bertindak.</p>
       </footer>
 
-      {selectedReport && <ReportDetail report={selectedReport} zone={selectedReportZone} onClose={closeReport} />}
+      {selectedReport && (
+        <ReportDetail
+          report={selectedReport}
+          zone={selectedReportZone}
+          onClose={closeReport}
+          onAuthRequired={officer.openModal}
+          onStatusUpdated={(updatedReport, nextSnapshot) => {
+            applySnapshot(nextSnapshot);
+            setSelectedReport(updatedReport);
+          }}
+          onDeleted={(_, nextSnapshot) => {
+            applySnapshot(nextSnapshot);
+          }}
+        />
+      )}
+
+      {officer.modalOpen && (
+        <OfficerLoginModal
+          authMode={officer.authMode}
+          keyRequired={officer.keyRequired}
+          onClose={officer.closeModal}
+          onSuccess={() => {
+            void officer.refresh();
+            void refresh();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -157,7 +218,7 @@ function DashboardSkeleton() {
     <main className={styles.skeletonShell} aria-busy="true" aria-label="Memuat data radar">
       <div className={styles.skeletonHeader}><Radar size={28} aria-hidden="true" /><span>DERAS Radar</span></div>
       <div className={styles.skeletonLine} />
-      <section className={styles.skeletonWorkbench}><div className={styles.skeletonMap} role="status"><LoaderCircle size={28} className="animate-spin" aria-hidden="true" /><span>Mengambil snapshot risiko dan laporan…</span></div><div className={styles.skeletonRail} /></section>
+      <section className={styles.skeletonWorkbench}><div className={styles.skeletonMap} role="status"><LoaderCircle size={28} className="animate-spin" aria-hidden="true" /><span>Mengambil snapshot risiko dan laporan...</span></div><div className={styles.skeletonRail} /></section>
     </main>
   );
 }
