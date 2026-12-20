@@ -1,0 +1,88 @@
+/* Editorial legibility over the full-bleed scene, without floating cards. */
+@media (min-width: 901px) {
+  .landing-cinema .landing-step {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .landing-cinema .landing-step::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    content: "";
+    pointer-events: none;
+    background: linear-gradient(90deg, rgb(5 24 31 / 88%), rgb(5 24 31 / 52%) 32%, transparent 68%);
+  }
+
+  .landing-cinema .landing-step:nth-of-type(even)::before {
+    background: linear-gradient(270deg, rgb(5 24 31 / 88%), rgb(5 24 31 / 52%) 32%, transparent 68%);
+  }
+
+  .landing-cinema .landing-step h2 {
+    color: #f4f5e8;
+    font-size: clamp(44px, 4.65vw, 64px);
+    text-wrap: balance;
+  }
+
+  .landing-cinema .landing-step .landing-subtle,
+  .landing-cinema .landing-step p {
+    color: #d0dfe1;
+  }
+
+  .landing-cinema .landing-step-index,
+  .landing-cinema .landing-detail-line,
+  .landing-cinema .landing-equation {
+    color: #c1d8dd;
+  }
+
+  .landing-cinema .landing-equation strong {
+    color: #f0bd76;
+  }
+
+  .landing-cinema .landing-step .landing-text-link {
+    color: #e0eef0;
+  }
+
+  .landing-cinema .landing-scene-progress {
+    padding: 9px 12px;
+    font-size: 11px;
+    line-height: 1.4;
+    background: rgb(5 24 31 / 82%);
+  }
+
+  .landing-cinema .landing-scene-progress span {
+    color: #b9ced1;
+  }
+
+  .landing-cinema .landing-scene-progress span.is-active {
+    color: #f1f8f7;
+    border-top-color: #76dce1;
+  }
+
+  .landing-cinema .landing-scene-stage {
+    padding: 5px 9px;
+    border-radius: 4px;
+    color: #e3eeee;
+    background: rgb(5 24 31 / 78%);  }
+}
+
+@supports (animation-timeline: view()) {
+  @media (min-width: 901px) and (prefers-reduced-motion: no-preference) {
+    .landing-cinema .landing-step-copy {
+      animation: deras-chapter linear both;
+      animation-timeline: view();
+    }
+  }
+}
+
+@keyframes deras-chapter {
+  0% { opacity: 0; transform: translateY(24px); }
+  16% { opacity: 1; transform: translateY(0); }
+  52% { opacity: 1; transform: translateY(0); }
+  76% { opacity: 0; transform: translateY(-24px); }
+  100% { opacity: 0; transform: translateY(-24px); }
+}
+
+.landing-cinema .landing-step-copy:focus-within {
+  opacity: 1 !important;
+}

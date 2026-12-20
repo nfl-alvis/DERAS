@@ -6,6 +6,7 @@ import { Canvas } from "@react-three/fiber";
 import { PCFShadowMap } from "three";
 import { motion, useMotionValueEvent, useReducedMotion, type MotionValue } from "motion/react";
 import { StaticCity } from "./cinematic-model";
+import "./cinematic.css";
 
 const CinematicModel = dynamic(
   () => import("./cinematic-model").then((module) => module.CinematicModel),
@@ -19,6 +20,9 @@ class SceneBoundary extends Component<{ children: ReactNode; }, { failed: boolea
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+  componentDidCatch(error: Error) {
+    console.error("[DERAS 3D] Scene fallback:", error);
   }
   render() {
     return this.state.failed ? <StaticCity /> : this.props.children;
@@ -50,7 +54,7 @@ export function LandingCinematic({ progress }: {
     return () => observer.disconnect();
   }, []);
   useMotionValueEvent(progress, "change", (value) => {
-    setStage(Math.min(3, Math.max(0, Math.floor(value * 4))));
+    setStage(Math.min(3, Math.max(0, Math.round(value * 3))));
   });
 
   useEffect(() => {
@@ -89,7 +93,7 @@ export function LandingCinematic({ progress }: {
                 gl.domElement.setAttribute("role", "img");
                 gl.domElement.setAttribute(
                   "aria-label",
-                  "Potongan 3D culvert beton, gril logam, jalan basah, dan aliran drainase. Scroll membawa kamera dari pintu saluran ke laporan sumbatan, aliran air, lalu keluar menuju peringatan.",
+                  "Diorama kota 3D dengan saluran air reflektif. Gulir memutari permukiman, masuk ke aliran, lalu naik kembali ke permukaan kota.",
                 );
               }}
             >
@@ -101,7 +105,7 @@ export function LandingCinematic({ progress }: {
         </SceneBoundary>
       </div>
       <p id="landing-scene-summary" className="sr-only">
-        Potongan culvert dengan beton bertekstur, gril logam, air yang mengalir, dan laporan hambatan dari warga. Kamera bergerak melalui saluran, dari deteksi sampai peringatan.
+        Diorama kota dan potongan drainase dengan material beton, logam, serta air reflektif. Kamera menari data di antara kota, titik laporan, dan aliran, lalu kembali ke permukaan.
       </p>
       <motion.div
         className="landing-scene-progress"
@@ -111,7 +115,8 @@ export function LandingCinematic({ progress }: {
         {SCENE_COPY.map((copy, index) => (
           <motion.span
             key={copy}
-            animate={{ opacity: index === stage ? 1 : 0.34 }}
+            className={index === stage ? "is-active" : undefined}
+            animate={{ opacity: index === stage ? 1 : 0.7 }}
           >
             {copy}
           </motion.span>

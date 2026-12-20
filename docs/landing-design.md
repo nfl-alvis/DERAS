@@ -32,3 +32,17 @@ Library implementasi: Three.js, React Three Fiber, Drei, dan Motion. Seluruh geo
 - Diwajibkan terverifikasi pada desktop/ponsel dengan screenshot, navigasi nyata, scroll kamera, reduced-motion, `typecheck`, lint, build, dan regresi alur nyata; hasil aktual dilampirkan saat integrasi dan tidak diasumsikan lulus dari desain ini.
 
 Dokumentasi ini menjelaskan keputusan visual; tidak mengubah kontrak data, laporan, simulasi, atau antarmuka operasional Radar/Lapor.
+
+## V3 — kota–drainase sinematik
+
+V3 mengganti culvert besar yang terasa kosong dengan **cutaway kota–drainase yang detail**: fasad berjendela, atap, pepohonan, lampu, kendaraan, lapisan tanah, beton basah, serta sampah yang tersangkut di saluran. Semua geometri tetap dibuat lokal.
+
+- **Perjalanan kamera:** orbit kota → dekat gril → inspeksi aliran di dalam saluran → naik melewati bagian belakang kota → orbit kembali ke tampilan kota. Bukan zoom masuk/mundur di sekitar satu titik.
+- **Bukaan inspeksi:** gril berputar dengan engsel saat kamera mendekat, sehingga struktur air terlihat tanpa pagar yang menutupi frame. Transisi berbasis scroll progress native, dengan peredam berbasis waktu—bukan animasi dekoratif yang berjalan tanpa hubungan dengan cerita.
+- **Lorong berkelanjutan:** bagian dalam culvert diperpanjang agar kamera tidak melewati akhir tabung terlalu dini; jalur keluar dinaikkan agar tidak menerobos fasad kota.
+- **Pencahayaan:** HDRI disajikan dari aset lokal `public/hdri/spruit_sunrise_1k.hdr`. Sumber dan lisensi CC0 tercatat di `public/hdri/ATTRIBUTION.md`. Tidak ada video generator/model berbayar.
+- **Material air:** reflektor resolusi terbatas lebih diutamakan daripada post-processing berat. Gril yang bergerak tidak diikutsertakan dalam shadow pass statis agar tidak meninggalkan bayangan palsu.
+- **Tipografi:** pada desktop, scrim lokal mengikuti sisi teks—bukan panel kartu mengambang—agar judul dan penjelasan tetap terbaca di atas material terang maupun gelap.
+- **Aksesibilitas:** fallback SVG untuk reduced-motion tidak dijalankan sebagai animasi WebGL. Link navigasi dan HTML tetap tersedia di luar canvas.
+
+Prinsip gerakan juga ditinjau dari [Emil Kowalski Skills](https://github.com/emilkowalski/skills): setiap gerakan harus punya tujuan, perubahan berlangsung pada transformasi/kamera, dan konsumsi rendering tidak boleh mengorbankan interaksi utama. **Nilai objektif hasil visual tidak diasumsikan dari jumlah geometri; tiap fase diperiksa lewat screenshot browser.**

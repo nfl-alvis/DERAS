@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRef } from "react";
 import { ArrowDown, ArrowUpRight, BellRing, Camera, CloudRain, MapPin, ShieldCheck, Waves } from "lucide-react";
-import { MotionConfig, motion, useScroll } from "motion/react";
+import { MotionConfig, motion } from "motion/react";
+import { useSceneProgress } from "./use-scene-progress";
 import { LandingCinematic } from "./landing-cinematic";
 import "./landing.css";
 
@@ -18,7 +19,7 @@ function BrandMark() {
 
 export function LandingPage() {
   const storyRef = useRef<HTMLDivElement>(null);
-  const { scrollYProgress } = useScroll({ target: storyRef, offset: ["start start", "end end"] });
+  const progress = useSceneProgress(storyRef);
   return (
     <MotionConfig reducedMotion="user">
       <main className="landing">
@@ -36,7 +37,7 @@ export function LandingPage() {
         </header>
 
         <div className="landing-cinema" ref={storyRef} id="landing-main">
-          <LandingCinematic progress={scrollYProgress} />
+          <LandingCinematic progress={progress} />
 
           <motion.section
             className="landing-hero"
@@ -93,7 +94,7 @@ export function LandingPage() {
           <section className="landing-step" aria-labelledby="landing-risk-title">
             <div className="landing-step-copy">
               <span className="landing-step-index"><CloudRain /> Hujan memberi konteks</span>
-              <h2 id="landing-risk-title">Lokasi menentukan<br /><span className="landing-subtle">seberapa jauh risikonya.</span></h2>
+              <h2 id="landing-risk-title">Cuaca bertemu<br /><span className="landing-subtle">hambatan.</span></h2>
               <p>
                 Prakiraan mikro BMKG bertemu laporan sumbatan aktif dalam radius 1 km. Setiap tambahan skor dapat dijelaskan hingga ke foto sumbernya.
               </p>

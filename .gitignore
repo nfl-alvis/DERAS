@@ -1,9 +1,11 @@
 node_modules/
 .next/
+.next-*/
 out/
 build/
 .data/
 .data-e2e/
+.data-e2e-*/
 
 .env
 .env.local

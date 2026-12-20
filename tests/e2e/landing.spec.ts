@@ -1,5 +1,17 @@
 import { expect, test } from "@playwright/test";
 
+test.afterEach(async ({ page }) => {
+  // Release GPU resources only after the visual assertions and captures finish.
+  await page.evaluate(() => {
+    for (const canvas of document.querySelectorAll("canvas")) {
+      const context = canvas.getContext("webgl2");
+      context?.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+  }).catch(() => {
+    // A browser that already closed during teardown needs no further cleanup.
+  });
+});
+
 test("landing cinematic renders locally with usable navigation and scroll camera", async ({ page }) => {
   test.skip(test.info().project.name !== "desktop", "Desktop cinematic visual review");
   const errors: string[] = [];
@@ -20,6 +32,10 @@ test("landing cinematic renders locally with usable navigation and scroll camera
   await expect(page.getByRole("heading", { name: "Temukan hambatan. Sebelum hujan." })).toBeInViewport();
   await page.waitForTimeout(1000);
   await page.screenshot({ path: "validation-screenshots/landing-laporan.png", fullPage: false });
+
+  await page.evaluate(() => window.scrollBy({ top: window.innerHeight * 0.8, behavior: "instant" }));
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: "validation-screenshots/landing-aliran.png", fullPage: false });
 
   await page.evaluate(() => window.scrollTo({ top: window.innerHeight * 3, behavior: "instant" }));
   await page.waitForTimeout(1200);

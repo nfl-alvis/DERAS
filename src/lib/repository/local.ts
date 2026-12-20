@@ -38,12 +38,21 @@ export class LocalRepository implements DerasRepository {
     while (true) {
       try {
         await mkdir(this.lockPath);
-        await writeFile(path.join(this.lockPath, "owner"), `${process.pid}\n${Date.now()}`, "utf8");
+        try {
+          await writeFile(path.join(this.lockPath, "owner"), `${process.pid}\n${Date.now()}`, "utf8").catch((error) => {
+            console.error("[DERAS local] Cannot write lock owner", { pid: process.pid, code: (error as NodeJS.ErrnoException).code, lock: this.lockPath });
+            throw error;
+          });
+        } catch (error) {
+          await rm(this.lockPath, { recursive: true, force: true, maxRetries: 8, retryDelay: 25 });
+          throw error;
+        }
         return async () => {
           await rm(this.lockPath, { recursive: true, force: true, maxRetries: 8, retryDelay: 25 });
         };
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        const code = (error as NodeJS.ErrnoException).code ?? "";
+        if (code !== "EEXIST" && code !== "EPERM" && code !== "EBUSY") throw error;
         try {
           const info = await stat(this.lockPath);
           if (Date.now() - info.mtimeMs > STALE_LOCK_MS) {
@@ -51,9 +60,14 @@ export class LocalRepository implements DerasRepository {
             continue;
           }
         } catch (statError) {
-          if ((statError as NodeJS.ErrnoException).code !== "ENOENT") throw statError;
+          // A competing release may be deleting the directory on Windows.
+          // Retry that bounded race, but never swallow unrelated filesystem or permission errors.
+          const code = (statError as NodeJS.ErrnoException).code ?? "";
+          if (code !== "ENOENT" && code !== "EPERM" && code !== "EBUSY") throw statError;
         }
         if (Date.now() - started >= LOCK_TIMEOUT_MS) {
+          const owner = await readFile(path.join(this.lockPath, "owner"), "utf8").catch(() => "<unavailable>");
+          console.error("[DERAS local] Lock timeout", { owner: owner.trim(), waiterPid: process.pid, lock: this.lockPath });
           throw new Error("Repository lokal sibuk melebihi batas waktu. Silakan coba kembali.");
         }
         await new Promise((resolve) => setTimeout(resolve, 20 + Math.floor(Math.random() * 30)));
