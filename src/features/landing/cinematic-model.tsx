@@ -170,7 +170,7 @@ export function CinematicModel({ progress, reducedMotion, onFirstFrame }: SceneP
       <CinematicCamera progress={progress} reducedMotion={reducedMotion} onFirstFrame={onFirstFrame} />
       <color attach="background" args={[MATERIAL.night]} />
       <fog attach="fog" args={[MATERIAL.night, 22, 54]} />
-      <Environment files="/hdri/spruit_sunrise_1k.hdr" background={false} resolution={256} frames={1} />
+      <Environment files="/hdri/spruit_sunrise_1k.hdr" background resolution={256} frames={1} />
       <ambientLight intensity={0.4} color="#b5c9d0" />
       <hemisphereLight args={["#d8e4df", "#384b3d", 0.65]} />
       <directionalLight
@@ -199,47 +199,4 @@ export function CinematicModel({ progress, reducedMotion, onFirstFrame }: SceneP
   );
 }
 
-export function StaticCity({ titleId = "static-city" }: { titleId?: string }) {
-  return (
-    <svg className="landing-static-city" viewBox="0 0 900 700" role="img" aria-labelledby={`${titleId}-title ${titleId}-description`}>
-      <title id={`${titleId}-title`}>Diorama kota dan saluran drainase</title>
-      <desc id={`${titleId}-description`}>Ilustrasi isometrik lingkungan kota dengan saluran air, jembatan, dan titik laporan dari warga.</desc>
-      <defs>
-        <linearGradient id="sky-static" x2="1" y2="1"><stop stopColor="#102b37" /><stop offset="1" stopColor="#0a1d27" /></linearGradient>
-        <linearGradient id="water-static" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#62d4e6" /><stop offset="1" stopColor="#137f9d" /></linearGradient>
-      </defs>
-      <rect width="900" height="700" fill="url(#sky-static)" />
-      <path d="M132 463 438 205 792 463 470 662Z" fill="#84917b" />
-      <path d="M168 463 446 224 758 463 466 640Z" fill="#c5c8ad" />
-      <path d="m174 495 292 159 285-154-41-35-244 139-250-145Z" fill="#9b9c80" />
-      <path d="M353 376 458 305 527 436 419 520Z" fill="url(#water-static)" />
-      <path d="m380 407 107-79 21 52-111 78Z" fill="#8de6e5" opacity=".5" />
-      <g stroke="#29464b" strokeWidth="10">
-        <path d="m393 365 23 118m18-127 23 118m18-127 23 118m18-127 23 118" />
-        <path d="m389 390 106 59m-102-23 106 59" />
-      </g>
-      <g>
-        <path d="M459 318 522 269 595 318 532 367Z" fill="#efb391" />
-        <path d="M465 307v77l70 39v-83Z" fill="#c4977e" />
-        <path d="M535 335v87l57-33v-76Z" fill="#b77d70" />
-        <g fill="#537685"><path d="M478 333v14l14 8v-14Zm27 16v14l14 8v-14Zm42-11v14l12-7v-14Zm0 26v14l12-7v-14Z" /></g>
-      </g>
-      <g>
-        <path d="M610 319 659 280 708 320 659 359Z" fill="#8c9daa" />
-        <path d="M612 319v81l48 31v-82Z" fill="#b9c8c6" />
-        <path d="M659 358v61l44-27v-72Z" fill="#88a5a9" />
-        <g fill="#507787"><path d="M626 329v14l11 7v-14Zm0 24v14l11 7v-14Zm48-13v14l11-6v-14Zm0 24v14l11-6v-14Z" /></g>
-      </g>
-      <g fill="#416c59">
-        <path d="m278 297-20 31h14l-27 37h19v23h17v-23h21l-25-36h13Z" />
-        <path d="m699 417-20 31h14l-27 37h19v23h17v-23h21l-25-36h13Z" />
-        <path d="m328 264-14 23h10l-19 28h14v17h12v-17h16l-18-27h10Z" />
-      </g>
-      <path d="M471 460 493 452l26 14-22 11Z" fill="#6c8d8e" />
-      <path d="m490 447 15-3 11 17-13 6Z" fill="#b87857" />
-      <path d="m503 459 6-6m-14 17 6-6" stroke="#e6d5af" strokeWidth="3" />
-      <circle cx="436" cy="435" r="14" fill="#e9ba6b" />
-      <circle cx="436" cy="435" r="26" fill="none" stroke="#e9ba6b" strokeWidth="3" opacity=".65" />
-    </svg>
-  );
-}
+export { StaticCity } from "./static-city";
