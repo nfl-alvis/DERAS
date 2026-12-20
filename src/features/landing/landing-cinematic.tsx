@@ -31,9 +31,9 @@ class SceneBoundary extends Component<{ children: ReactNode; }, { failed: boolea
 
 const SCENE_COPY = [
   "Pintu masuk saluran",
-  "Laporan mulai terlihat",
-  "Aliran dihitung per lokasi",
-  "Peringatan sampai kepada warga",
+  "Lewati celah jeruji",
+  "Menyusuri aliran",
+  "Keluar di ujung seberang",
 ];
 
 export function LandingCinematic({ progress }: {
@@ -83,7 +83,7 @@ export function LandingCinematic({ progress }: {
             <Canvas
               shadows
               dpr={[1, 1.5]}
-              camera={{ position: [5.6, 4.3, 13.8], fov: 38, near: 0.1, far: 100 }}
+              camera={{ position: [0, 0.75, 11.2], fov: 44, near: 0.03, far: 100 }}
               gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}
               onCreated={({ gl }) => {
                 setSceneReady(false);
@@ -93,7 +93,7 @@ export function LandingCinematic({ progress }: {
                 gl.domElement.setAttribute("role", "img");
                 gl.domElement.setAttribute(
                   "aria-label",
-                  "Diorama kota 3D dengan saluran air reflektif. Gulir memutari permukiman, masuk ke aliran, lalu naik kembali ke permukaan kota.",
+                  "Kamera bergerak maju melewati celah jeruji drainase tetap, menyusuri aliran dengan sampah yang menuju jeruji, hingga keluar dari ujung seberang.",
                 );
               }}
             >
@@ -105,7 +105,7 @@ export function LandingCinematic({ progress }: {
         </SceneBoundary>
       </div>
       <p id="landing-scene-summary" className="sr-only">
-        Diorama kota dan potongan drainase dengan material beton, logam, serta air reflektif. Kamera menari data di antara kota, titik laporan, dan aliran, lalu kembali ke permukaan.
+        Ilustrasi drainase dengan beton dan baja. Kamera bergerak maju melewati celah jeruji tetap, mengikuti aliran, hingga keluar di ujung seberang; sampah bergerak menuju jeruji.
       </p>
       <motion.div
         className="landing-scene-progress"

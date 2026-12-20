@@ -202,16 +202,16 @@ function Ground() {
   const texture = useSurfaceTexture();
   return (
     <group>
-      <mesh position={[0, -2.2, 0]} receiveShadow castShadow>
-        <boxGeometry args={[11.8, 1.25, 12.4]} />
+      <mesh position={[0, -2.2, -1]} receiveShadow castShadow>
+        <boxGeometry args={[11.8, 1.25, 28]} />
         <meshStandardMaterial color="#475850" roughness={0.95} bumpMap={texture} bumpScale={0.08} />
       </mesh>
       {["#a29577", "#766f59"].map((tone, i) => <mesh key={tone} position={[0, -1.34 - i * 0.4, 6.22]} receiveShadow>
         <boxGeometry args={[11.83, 0.4, 0.085]} />
         <meshStandardMaterial color={tone} roughness={0.97} bumpMap={texture} bumpScale={0.075} />
       </mesh>)}
-      {[-5.1, 5.1].map((x) => <mesh key={x} position={[x, 0.94, 0]} receiveShadow castShadow>
-        <boxGeometry args={[1.4, 5.3, 12.25]} />
+      {[-5.1, 5.1].map((x) => <mesh key={x} position={[x, 0.94, -3]} receiveShadow castShadow>
+        <boxGeometry args={[1.4, 5.3, 26]} />
         <meshStandardMaterial color="#7e8068" roughness={0.98} bumpMap={texture} bumpScale={0.09} />
       </mesh>)}
       <mesh position={[0, 3.76, -0.12]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>

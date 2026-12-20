@@ -5,6 +5,8 @@ import { ContactShadows, Environment } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { CinematicCamera, type SceneProps } from "./scene-camera";
 import { UrbanDiorama } from "./urban-diorama";
+import { FixedGrate } from "./fixed-grate";
+import { DRAINAGE } from "./scene-contract";
 import * as THREE from "three";
 
 const MATERIAL = {
@@ -69,7 +71,7 @@ function Concrete({ texture }: { texture: THREE.Texture }) {
     shape.absarc(0, 0, 3.2, Math.PI, 0.24, true);
     shape.closePath();
     return new THREE.ExtrudeGeometry(shape, {
-      depth: 11,
+      depth: DRAINAGE.frontZ - DRAINAGE.backZ,
       bevelEnabled: true,
       bevelSegments: 2,
       steps: 1,
@@ -81,68 +83,31 @@ function Concrete({ texture }: { texture: THREE.Texture }) {
   useEffect(() => () => profile.dispose(), [profile]);
   return (
     <group>
-      <mesh castShadow receiveShadow position={[0, 0, -5]} geometry={profile} material={materials.wall} />
-      {[-4.0, -1.8, 1.3, 4.96].map((z, i) => (
+      <mesh castShadow receiveShadow position={[0, 0, DRAINAGE.backZ]} geometry={profile} material={materials.wall} />
+      {[-11.96, -8, -4, 0, 5.96].map((z, i) => (
         <mesh key={z} position={[0, 0, z]} rotation={[0, 0, 0.24]} material={materials.rim} castShadow>
           <torusGeometry args={[3.37, i === 3 ? 0.125 : 0.077, 10, 72, Math.PI - 0.48]} />
         </mesh>
       ))}
       <mesh castShadow receiveShadow position={[0, -1.87, 0]} material={materials.dark}>
-        <boxGeometry args={[8.7, 0.5, 15.2]} />
+        <boxGeometry args={[8.7, 0.5, 28]} />
       </mesh>
       <mesh castShadow receiveShadow position={[0, 3.64, 0.3]} material={materials.dark}>
         <boxGeometry args={[8.7, 0.4, 11.0]} />
       </mesh>
       {[-3.1, 3.1].map((x) => (
         <group key={x}>
-          <mesh castShadow receiveShadow position={[x, -0.42, 0.1]} rotation={[0, x < 0 ? 0.018 : -0.018, 0]}>
-            <boxGeometry args={[0.14, 2.15, 11.0]} />
+          <mesh castShadow receiveShadow position={[x, -0.42, -3]} rotation={[0, x < 0 ? 0.018 : -0.018, 0]}>
+            <boxGeometry args={[0.14, 2.15, 18.0]} />
             <primitive attach="material" object={materials.wet} />
           </mesh>
-          {Array.from({ length: 14 }, (_, i) => (
-            <mesh key={i} position={[x + (x < 0 ? 0.082 : -0.082), -0.55 - (i % 3) * 0.14, -4.5 + i * 0.7]} material={materials.wet}>
+          {Array.from({ length: 30 }, (_, i) => (
+            <mesh key={i} position={[x + (x < 0 ? 0.082 : -0.082), -0.55 - (i % 3) * 0.14, -11.4 + i * 0.58]} material={materials.wet}>
               <boxGeometry args={[0.024, 0.12 + (i % 2) * 0.15, 0.28 + (i % 3) * 0.17]} />
             </mesh>
           ))}
         </group>
       ))}
-    </group>
-  );
-}
-
-function Grate({ progress, reducedMotion }: SceneProps) {
-  const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: MATERIAL.steel, metalness: 0.8, roughness: 0.33 }), []);
-  const hinge = useRef<THREE.Group>(null);
-  useEffect(() => () => steel.dispose(), [steel]);
-  useFrame((_, delta) => {
-    if (!hinge.current) return;
-    const raw = progress.get();
-    const value = reducedMotion || !Number.isFinite(raw) ? 0 : THREE.MathUtils.clamp(raw, 0, 1);
-    const opening = THREE.MathUtils.smoothstep(value, 0.23, 0.34);
-    hinge.current.rotation.y = THREE.MathUtils.damp(hinge.current.rotation.y, opening * Math.PI * 0.85, reducedMotion ? 20 : 7, Math.min(delta, 0.08));
-  });
-  return (
-    <group ref={hinge} position={[-2.55, 0, 5.12]} name="inspection-grate">
-      <group position={[2.4, 0, 0]}>
-        {[-1.8, -0.6, 0.6, 1.8].map((x) => (
-          <mesh key={x} position={[x, -0.22, 0]} material={steel} castShadow={false}>
-            <boxGeometry args={[0.055, 3.8, 0.09]} />
-          </mesh>
-        ))}
-        {[-1.9, 2.2].map((y) => (
-          <mesh key={y} position={[0.15, y, 0.03]} material={steel} castShadow={false}>
-            <boxGeometry args={[4.85, 0.07, 0.1]} />
-          </mesh>
-        ))}
-        <mesh position={[0, -2.12, -0.14]} material={steel} castShadow={false}>
-          <boxGeometry args={[4.9, 0.22, 0.2]} />
-        </mesh>
-        {[-1.88, 1.88].map((x) => [1.91, -1.76].map((y) => (
-          <mesh key={`${x}-${y}`} position={[x, y, 0.09]} rotation={[Math.PI / 2, 0, 0]} material={steel} castShadow={false}>
-            <cylinderGeometry args={[0.075, 0.075, 0.055, 16]} />
-          </mesh>
-        )))}
-      </group>
     </group>
   );
 }
@@ -227,7 +192,7 @@ export function CinematicModel({ progress, reducedMotion, onFirstFrame }: SceneP
       <Concrete texture={texture} />
       <StreetCap texture={texture} />
       <UrbanDiorama />
-      <Grate progress={progress} reducedMotion={reducedMotion} />
+      <FixedGrate />
       <ReportMarker />
       <ContactShadows position={[0, -2.91, 0]} opacity={0.42} scale={26} blur={2.2} far={4} resolution={192} color="#071d26" frames={1} />
     </>
