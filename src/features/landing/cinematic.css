@@ -1,88 +1,65 @@
-/* Editorial legibility over the full-bleed scene, without floating cards. */
-@media (min-width: 901px) {
-  .landing-cinema .landing-step {
-    position: relative;
-    isolation: isolate;
-  }
-
-  .landing-cinema .landing-step::before {
-    position: absolute;
-    z-index: -1;
-    inset: 0;
-    content: "";
-    pointer-events: none;
-    background: linear-gradient(90deg, rgb(5 24 31 / 88%), rgb(5 24 31 / 52%) 32%, transparent 68%);
-  }
-
-  .landing-cinema .landing-step:nth-of-type(even)::before {
-    background: linear-gradient(270deg, rgb(5 24 31 / 88%), rgb(5 24 31 / 52%) 32%, transparent 68%);
-  }
-
-  .landing-cinema .landing-step h2 {
-    color: #f4f5e8;
-    font-size: clamp(44px, 4.65vw, 64px);
-    text-wrap: balance;
-  }
-
-  .landing-cinema .landing-step .landing-subtle,
-  .landing-cinema .landing-step p {
-    color: #d0dfe1;
-  }
-
-  .landing-cinema .landing-step-index,
-  .landing-cinema .landing-detail-line,
-  .landing-cinema .landing-equation {
-    color: #c1d8dd;
-  }
-
-  .landing-cinema .landing-equation strong {
-    color: #f0bd76;
-  }
-
-  .landing-cinema .landing-step .landing-text-link {
-    color: #e0eef0;
-  }
-
-  .landing-cinema .landing-scene-progress {
-    padding: 9px 12px;
-    font-size: 11px;
-    line-height: 1.4;
-    background: rgb(5 24 31 / 82%);
-  }
-
-  .landing-cinema .landing-scene-progress span {
-    color: #b9ced1;
-  }
-
-  .landing-cinema .landing-scene-progress span.is-active {
-    color: #f1f8f7;
-    border-top-color: #76dce1;
-  }
-
-  .landing-cinema .landing-scene-stage {
-    padding: 5px 9px;
-    border-radius: 4px;
-    color: #e3eeee;
-    background: rgb(5 24 31 / 78%);  }
+/* Scene chrome only. Text chapters stay in normal flow: no fades or overlapping phases. */
+.landing-world {
+  position: sticky;
+  top: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100svh;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--landing-canvas);
 }
+.landing-canvas { position: absolute; inset: 0; }
+.landing-canvas > div, .landing-canvas > div > div { height: 100%; }
+.landing-canvas canvas { display: block; touch-action: pan-y !important; }
+.landing-static-city { display: block; width: 100%; height: 100%; object-fit: cover; }
+.landing-scene-loading { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: var(--landing-canvas); }
 
-@supports (animation-timeline: view()) {
-  @media (min-width: 901px) and (prefers-reduced-motion: no-preference) {
-    .landing-cinema .landing-step-copy {
-      animation: deras-chapter linear both;
-      animation-timeline: view();
-    }
-  }
+.landing-scene-stage {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 112px);
+  right: var(--landing-gutter);
+  z-index: 3;
+  max-width: 240px;
+  padding: 8px 10px;
+  background: rgb(7 27 32 / 88%);
+  color: #d5e2de;
+  line-height: 1.5;
+  text-align: right;
 }
-
-@keyframes deras-chapter {
-  0% { opacity: 0; transform: translateY(24px); }
-  16% { opacity: 1; transform: translateY(0); }
-  52% { opacity: 1; transform: translateY(0); }
-  76% { opacity: 0; transform: translateY(-24px); }
-  100% { opacity: 0; transform: translateY(-24px); }
+.landing-scene-progress {
+  position: absolute;
+  right: var(--landing-gutter);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+  left: 60%;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 10px 12px;
+  background: rgb(7 27 32 / 86%);
 }
+.landing-scene-progress span {
+  min-width: 0;
+  padding-top: 7px;
+  border-top: 1px solid #6f8d88;
+  color: #b8cbc7;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  text-transform: none;
+}
+.landing-scene-progress span.is-active { border-top-color: var(--landing-accent); color: var(--landing-foam); }
 
-.landing-cinema .landing-step-copy:focus-within {
-  opacity: 1 !important;
+@media (min-width: 1536px) {
+  .landing-scene-stage, .landing-scene-progress { right: max(var(--landing-gutter), calc((100vw - var(--landing-measure)) / 2)); }
+}
+@media (max-width: 900px) {
+  .landing-scene-progress { display: none; }
+}
+@media (max-width: 640px) {
+  .landing-scene-stage { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-scene-stage { background: rgb(7 27 32 / 94%); }
 }
