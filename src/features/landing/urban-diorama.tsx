@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { MeshReflectorMaterial, RoundedBox } from "@react-three/drei";
-import { useFrame } from "@react-three/fiber";
+import { RoundedBox } from "@react-three/drei";
+import { ChannelWater } from "./channel-water";
+import { FlowingDebris } from "./floating-debris";
 import * as THREE from "three";
 
 type Point = [number, number, number];
@@ -202,7 +203,7 @@ function Ground() {
   const texture = useSurfaceTexture();
   return (
     <group>
-      <mesh position={[0, -2.2, -1]} receiveShadow castShadow>
+      <mesh position={[0, -2.245, -1]} receiveShadow castShadow>
         <boxGeometry args={[11.8, 1.25, 28]} />
         <meshStandardMaterial color="#475850" roughness={0.95} bumpMap={texture} bumpScale={0.08} />
       </mesh>
@@ -225,111 +226,6 @@ function Ground() {
       {[-3.02, 3.02].map((x) => <mesh key={x} position={[x, 3.78, -0.3]} receiveShadow>
         <boxGeometry args={[0.17, 0.075, 8.2]} />
         <meshStandardMaterial color="#d5c6a8" roughness={0.79} />
-      </mesh>)}
-    </group>
-  );
-}
-
-function useRippleTexture() {
-  const texture = useMemo(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 256;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#8080ff";
-    ctx.fillRect(0, 0, 256, 256);
-    const random = randomGenerator(52);
-    for (let i = 0; i < 110; i++) {
-      const x = random() * 256;
-      const y = random() * 256;
-      ctx.beginPath();
-      ctx.ellipse(x, y, 4 + random() * 23, 0.6 + random() * 2, random() * Math.PI, 0, Math.PI * 2);
-      const rgb = Math.round(118 + random() * 25);
-      ctx.strokeStyle = `rgb(${rgb},${rgb},255)`;
-      ctx.lineWidth = 1 + random();
-      ctx.stroke();
-    }
-    const result = new THREE.CanvasTexture(canvas);
-    result.wrapS = result.wrapT = THREE.RepeatWrapping;
-    result.repeat.set(3, 7);
-    return result;
-  }, []);
-  const offset = useRef(texture.offset);
-  useEffect(() => () => texture.dispose(), [texture]);
-  useFrame(({ clock }) => {
-    offset.current.y = clock.elapsedTime * 0.038;
-    offset.current.x = Math.sin(clock.elapsedTime * 0.16) * 0.035;
-  });
-  return texture;
-}
-
-export function ReflectiveChannel() {
-  const normal = useRippleTexture();
-  return (
-    <mesh position={[0, -1.55, -0.85]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-      <planeGeometry args={[5.65, 15.6]} />
-      <MeshReflectorMaterial
-        color={palette.water}
-        mirror={0.45}
-        mixStrength={0.9}
-        mixBlur={0.72}
-        blur={[64, 32]}
-        resolution={192}
-        roughness={0.21}
-        metalness={0.25}
-        normalMap={normal}
-        distortionMap={normal}
-        distortion={0.28}
-        depthScale={0.45}
-        minDepthThreshold={0.2}
-        maxDepthThreshold={1.3}
-      />
-    </mesh>
-  );
-}
-
-function useLeafGeometry() {
-  return useMemo(() => {
-    const shape = new THREE.Shape();
-    shape.moveTo(0, 0);
-    shape.bezierCurveTo(0.08, 0.01, 0.24, 0.2, 0.12, 0.32);
-    shape.bezierCurveTo(0, 0.43, -0.14, 0.3, -0.1, 0.17);
-    shape.bezierCurveTo(-0.06, 0.08, -0.02, 0.03, 0, 0);
-    return new THREE.ShapeGeometry(shape, 4);
-  }, []);
-}
-
-function FloatingDebris() {
-  const mesh = useRef<THREE.InstancedMesh>(null);
-  const helper = useMemo(() => new THREE.Object3D(), []);
-  const geometry = useLeafGeometry();
-  const pieces = useMemo(() => Array.from({ length: 22 }, (_, i) => ({
-    x: Math.sin(i * 12.3) * 2.2,
-    z: -5.8 + (i * 1.53) % 11,
-    size: 0.7 + (i % 4) * 0.22,
-    angle: i * 0.76,
-  })), []);
-  useFrame(({ clock }) => {
-    if (!mesh.current) return;
-    const time = clock.elapsedTime;
-    pieces.forEach((piece, i) => {
-      const z = ((piece.z + time * (0.21 + (i % 3) * 0.07) + 5.8) % 11) - 5.8;
-      helper.position.set(piece.x + Math.sin(time * 0.27 + i) * 0.11, -1.47 + Math.sin(time + i) * 0.012, z);
-      helper.rotation.set(-Math.PI / 2 + Math.sin(time * 0.3 + i) * 0.06, 0, piece.angle + z * 0.21);
-      helper.scale.setScalar(piece.size);
-      helper.updateMatrix();
-      mesh.current!.setMatrixAt(i, helper.matrix);
-    });
-    mesh.current.instanceMatrix.needsUpdate = true;
-  });
-  useEffect(() => () => geometry.dispose(), [geometry]);
-  return (
-    <group>
-      <instancedMesh ref={mesh} args={[geometry, undefined, pieces.length]} castShadow>
-        <meshStandardMaterial color="#9ba47a" roughness={0.76} side={THREE.DoubleSide} />
-      </instancedMesh>
-      {[[-1.9, 3.6], [-1.73, 3.86], [1.83, 3.54]].map(([x, z], i) => <mesh key={i} position={[x, -1.4, z]} rotation={[0.1, 0, Math.PI / 2 + i * 0.28]} castShadow>
-        <cylinderGeometry args={[0.105, 0.09, 0.36, 10]} />
-        <meshStandardMaterial color={i === 1 ? "#a49b78" : "#92b3b3"} roughness={0.47} />
       </mesh>)}
     </group>
   );
@@ -376,8 +272,8 @@ export function UrbanDiorama() {
     <group>
       <Ground />
       <CityPlots />
-      <ReflectiveChannel />
-      <FloatingDebris />
+      <ChannelWater />
+      <FlowingDebris />
       <Sediment />
     </group>
   );

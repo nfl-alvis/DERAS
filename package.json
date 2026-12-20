@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/backend.test.ts",
+    "test": "tsx --test tests/backend.test.ts tests/water-flow.test.ts tests/drainage-camera.test.ts",
     "test:db": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-database.ps1",
     "test:e2e": "next build && playwright test --project=desktop && playwright test --project=mobile",
     "android:init": "node scripts/prepare-capacitor.mjs && cap add android",
