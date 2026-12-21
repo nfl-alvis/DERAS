@@ -15,9 +15,13 @@ export async function POST(request: Request): Promise<Response> {
   const unauthorized = await requireDemoOrOfficer(request);
   if (unauthorized) return unauthorized;
   try {
-    const body = await request.json() as Partial<SimulationRequest>;
-    if (typeof body.enabled !== "boolean" || !validZoneIds(body.zoneIds)) {
-      return json({ error: "Body harus berisi enabled boolean dan zoneIds berupa UUID opsional." }, 400);
+    const raw = (await request.json()) as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return json({ error: "Body harus berupa objek JSON." }, 400);
+    }
+    const body = raw as Partial<SimulationRequest>;
+    if (typeof body.enabled !== "boolean" || !validZoneIds(body.zoneIds) || (body.zoneIds && body.zoneIds.length > 100)) {
+      return json({ error: "Body harus berisi enabled boolean dan zoneIds berupa UUID opsional (maks. 100)." }, 400);
     }
     const repository = getRepository();
     const alertBaseline = await captureTelegramAlertBaseline(repository);

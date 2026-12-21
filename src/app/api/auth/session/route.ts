@@ -7,11 +7,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request): Promise<Response> {
+  const authMode = getAuthMode();
   const [{ session }, officers] = await Promise.all([
     lookupOfficerSession(request),
-    getRepository().listOfficers().catch(() => []),
+    authMode === "supabase" ? Promise.resolve([]) : getRepository().listOfficers().catch(() => []),
   ]);
-  const authMode = getAuthMode();
   const payload: OfficerSessionResponse = {
     authenticated: Boolean(session),
     session,

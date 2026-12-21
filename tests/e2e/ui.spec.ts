@@ -48,7 +48,7 @@ test("mobile Lapor submits camera/GPS report and shows verification history", as
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/lapor");
   await expect(page.getByRole("heading", { name: "Foto kondisi saat ini" })).toBeVisible();
-  await expect(page.getByText("Titik GPS ditemukan")).toBeVisible();
+  await expect(page.getByText(/Titik GPS ditemukan|Kec\.\s+Lowokwaru/)).toBeVisible();
   await page.getByLabel("Pilih foto dari galeri").setInputFiles("public/seed/reports/drainase-tersumbat.jpg");
   await expect(page.getByRole("img", { name: "Pratinjau foto laporan yang akan dikirim" })).toBeVisible();
   await page.getByLabel("Deskripsi kejadian").fill("Selokan tersumbat sampah plastik dan sedimen parah pada pengujian UI mobile.");
@@ -84,7 +84,7 @@ test("invalid GPS falls back to a safe manual pin without crashing Leaflet", asy
   await page.goto("/lapor");
   await expect(page.getByText("Koordinat GPS tidak valid. Ketuk peta untuk memilih titik laporan secara manual.")).toBeVisible();
   await page.locator(".leaflet-container").click({ position: { x: 160, y: 100 } });
-  await expect(page.getByText("Titik dipilih manual")).toBeVisible();
+  await expect(page.getByText(/Titik dipilih manual|Kec\.\s+/)).toBeVisible();
   expect(scriptErrors).toEqual([]);
 });
 

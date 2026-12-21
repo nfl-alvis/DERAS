@@ -3,6 +3,7 @@ import { requireOfficer } from "@/lib/auth";
 import { checkRateLimitAsync, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
 import { getRepository } from "@/lib/repository";
 import { getCachedOperationalSettings } from "@/lib/settings-cache";
+import { autoDeliverAfterMutation, captureTelegramAlertBaseline } from "@/lib/telegram";
 import { InputValidationError, parseAdm4 } from "@/lib/validation";
 import { getBmkgWeather } from "@/lib/weather";
 import type { WeatherReading } from "@/types/deras";
@@ -30,9 +31,10 @@ export async function POST(request: Request): Promise<Response> {
     }
     const adm4 = parseAdm4(body.adm4, false);
     const repository = getRepository();
-    const [before, settings] = await Promise.all([
+    const [before, settings, alertBaseline] = await Promise.all([
       repository.snapshot(),
       getCachedOperationalSettings(repository),
+      captureTelegramAlertBaseline(repository),
     ]);
     const codes = adm4 ? [adm4] : [...new Set(before.zones.map((zone) => zone.adm4_code))];
     const readings = await Promise.all(
@@ -40,7 +42,11 @@ export async function POST(request: Request): Promise<Response> {
     );
     let updatedZones = 0;
     for (const reading of readings as WeatherReading[]) {
+      if (reading.source === "fallback") continue;
       updatedZones += await repository.applyWeather(reading);
+    }
+    if (updatedZones > 0) {
+      await autoDeliverAfterMutation(repository, alertBaseline, () => repository.listAlerts());
     }
     return json({ ok: true, readings, updatedZones, snapshot: await repository.snapshot() });
   } catch (error) {

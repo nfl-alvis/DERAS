@@ -277,13 +277,13 @@ body:has(.lapor-offline-page) {
   0% { transform: scale(0.7); opacity: 0.9; }
   100% { transform: scale(2.1); opacity: 0; }
 }
-.leaflet-control-attribution {
+.lapor-spatial-shell .leaflet-control-attribution {
   background: rgb(11 16 18 / 72%) !important;
   color: #8c9999 !important;
   font-size: 10px !important;
 }
-.leaflet-control-attribution a { color: #b7c2c6 !important; }
-.leaflet-control-zoom a {
+.lapor-spatial-shell .leaflet-control-attribution a { color: #b7c2c6 !important; }
+.lapor-spatial-shell .leaflet-control-zoom a {
   background: rgb(14 20 23 / 88%) !important;
   color: #f2f0eb !important;
   border-color: rgb(255 255 255 / 14%) !important;
@@ -643,7 +643,7 @@ body:has(.lapor-offline-page) {
   font-size: 13px;
 }
 .lapor-dispatch-form textarea { min-height: 78px; resize: vertical; padding: 10px 11px; line-height: 1.45; }
-.lapor-dispatch-form textarea::placeholder, .lapor-dispatch-form input::placeholder { color: #677475; }
+.lapor-dispatch-form textarea::placeholder, .lapor-dispatch-form input::placeholder { color: #8a9a9d; }
 .lapor-dispatch-form textarea[aria-invalid="true"] { border-color: var(--danger); }
 .lapor-input-with-icon { position: relative; }
 .lapor-input-with-icon > svg:first-child { position: absolute; left: 11px; top: 12px; color: var(--muted); }
@@ -843,4 +843,12 @@ body:has(.lapor-offline-page) {
   .lapor-map-bottom-strip { display: none; }
   .lapor-photo-actions { grid-template-columns: 1fr; }
   .lapor-capture-primary, .lapor-capture-secondary { min-height: 54px; }
+  .lapor-dispatch-form textarea, .lapor-dispatch-form input { font-size: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deras-target-pulse,
+  .lapor-spin {
+    animation: none !important;
+  }
 }

@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
   ExternalLink,
@@ -29,10 +28,25 @@ import type {
 import { formatDateTime, readApiError } from "@/features/radar/formatters";
 import styles from "./admin.module.css";
 
+function resolveMainSiteUrl(path: string): string {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "");
+  if (configured && /^https?:\/\//i.test(configured)) {
+    return `${configured}${path}`;
+  }
+  if (typeof window !== "undefined") {
+    const host = window.location.host;
+    if (/^admin\./i.test(host)) {
+      return `${window.location.protocol}//${host.replace(/^admin\./i, "")}${path}`;
+    }
+  }
+  return path;
+}
+
 type AdminTab = "ringkasan" | "petugas" | "pengaturan" | "audit";
 
 export function AdminPortal() {
   const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [session, setSession] = useState<OfficerSession | null>(null);
   const [authMode, setAuthMode] = useState<"supabase" | "key" | "demo-open">("demo-open");
   const [keyRequired, setKeyRequired] = useState(false);
@@ -43,29 +57,41 @@ export function AdminPortal() {
   const [auditLog, setAuditLog] = useState<AdminAuditEntry[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
+  const dataReqRef = useRef<AbortController | null>(null);
+  const radarUrl = resolveMainSiteUrl("/dashboard");
 
   const loadSession = useCallback(async () => {
+    setAuthError(null);
     try {
       const res = await fetch("/api/admin/auth/session", { cache: "no-store" });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setAuthError("Gagal memeriksa sesi admin. Coba muat ulang halaman.");
+        return;
+      }
       const body = (await res.json()) as OfficerSessionResponse;
       setSession(body.session);
       setAuthMode(body.authMode);
       setKeyRequired(body.keyRequired);
+    } catch {
+      setAuthError("Tidak dapat terhubung ke server autentikasi admin.");
     } finally {
       setAuthLoading(false);
     }
   }, []);
 
   const loadAdminData = useCallback(async () => {
+    dataReqRef.current?.abort();
+    const controller = new AbortController();
+    dataReqRef.current = controller;
     setDataLoading(true);
     setDataError(null);
     try {
       const [overviewRes, officersRes, auditRes] = await Promise.all([
-        fetch("/api/admin/overview", { cache: "no-store" }),
-        fetch("/api/admin/officers", { cache: "no-store" }),
-        fetch("/api/admin/audit?limit=80", { cache: "no-store" }),
+        fetch("/api/admin/overview", { cache: "no-store", signal: controller.signal }),
+        fetch("/api/admin/officers", { cache: "no-store", signal: controller.signal }),
+        fetch("/api/admin/audit?limit=80", { cache: "no-store", signal: controller.signal }),
       ]);
+      if (controller.signal.aborted) return;
       if (overviewRes.status === 401 || officersRes.status === 401) {
         setSession(null);
         return;
@@ -78,18 +104,24 @@ export function AdminPortal() {
         officersRes.json() as Promise<OfficerAccount[]>,
         auditRes.json() as Promise<AdminAuditEntry[]>,
       ]);
+      if (controller.signal.aborted) return;
       setSummary(overviewBody);
       setOfficers(officersBody);
       setAuditLog(auditBody);
     } catch (reason) {
+      if (controller.signal.aborted) return;
       setDataError(reason instanceof Error ? reason.message : "Gagal memuat data konsol admin.");
     } finally {
-      setDataLoading(false);
+      if (!controller.signal.aborted) setDataLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadSession();
+    const timer = window.setTimeout(() => void loadSession(), 0);
+    return () => {
+      window.clearTimeout(timer);
+      dataReqRef.current?.abort();
+    };
   }, [loadSession]);
 
   useEffect(() => {
@@ -99,7 +131,12 @@ export function AdminPortal() {
   }, [session, loadAdminData]);
 
   const handleLogout = async () => {
-    await fetch("/api/admin/auth/logout", { method: "POST" });
+    dataReqRef.current?.abort();
+    const res = await fetch("/api/admin/auth/logout", { method: "POST" }).catch(() => null);
+    if (!res?.ok) {
+      setDataError("Gagal mengakhiri sesi di server. Silakan coba lagi.");
+      return;
+    }
     setSession(null);
     setSummary(null);
     setOfficers([]);
@@ -123,6 +160,7 @@ export function AdminPortal() {
         <AdminLoginView
           authMode={authMode}
           keyRequired={keyRequired}
+          sessionError={authError}
           onSuccess={() => void loadSession()}
         />
       </div>
@@ -140,9 +178,9 @@ export function AdminPortal() {
           </div>
         </div>
         <div className={styles.headerRight}>
-          <Link className={styles.secondaryBtn} href="/dashboard">
+          <a className={styles.secondaryBtn} href={radarUrl}>
             Radar <ExternalLink size={13} aria-hidden="true" />
-          </Link>
+          </a>
           <button type="button" className={styles.secondaryBtn} onClick={() => void loadAdminData()} disabled={dataLoading}>
             <RefreshCw size={13} className={dataLoading ? "animate-spin" : ""} aria-hidden="true" />
             Muat ulang
@@ -159,24 +197,26 @@ export function AdminPortal() {
       </header>
 
       <main className={styles.main}>
-        <nav className={styles.navStrip} aria-label="Navigasi panel admin">
-          <button type="button" className={tab === "ringkasan" ? styles.navBtnActive : styles.navBtn} onClick={() => setTab("ringkasan")}>
+        <h1 className="sr-only">Konsol Operasional Admin DERAS</h1>
+        <nav className={styles.navStrip} role="tablist" aria-label="Navigasi panel admin">
+          <button type="button" role="tab" aria-selected={tab === "ringkasan"} className={tab === "ringkasan" ? styles.navBtnActive : styles.navBtn} onClick={() => setTab("ringkasan")}>
             <Activity size={15} aria-hidden="true" /> Ringkasan
           </button>
-          <button type="button" className={tab === "petugas" ? styles.navBtnActive : styles.navBtn} onClick={() => setTab("petugas")}>
+          <button type="button" role="tab" aria-selected={tab === "petugas"} className={tab === "petugas" ? styles.navBtnActive : styles.navBtn} onClick={() => setTab("petugas")}>
             <Users size={15} aria-hidden="true" /> Akun Petugas ({officers.length})
           </button>
-          <button type="button" className={tab === "pengaturan" ? styles.navBtnActive : styles.navBtn} onClick={() => setTab("pengaturan")}>
+          <button type="button" role="tab" aria-selected={tab === "pengaturan"} className={tab === "pengaturan" ? styles.navBtnActive : styles.navBtn} onClick={() => setTab("pengaturan")}>
             <Settings2 size={15} aria-hidden="true" /> Pengaturan
           </button>
-          <button type="button" className={tab === "audit" ? styles.navBtnActive : styles.navBtn} onClick={() => setTab("audit")}>
+          <button type="button" role="tab" aria-selected={tab === "audit"} className={tab === "audit" ? styles.navBtnActive : styles.navBtn} onClick={() => setTab("audit")}>
             <ScrollText size={15} aria-hidden="true" /> Log Audit ({auditLog.length})
           </button>
         </nav>
 
         {dataError && <p className={styles.msgErr} role="alert">{dataError}</p>}
+        {dataLoading && !summary && <p className={styles.eyebrow} role="status">Memuat data konsol admin...</p>}
 
-        {tab === "ringkasan" && summary && <OverviewTab summary={summary} />}
+        {tab === "ringkasan" && summary && <OverviewTab summary={summary} radarUrl={radarUrl} />}
         {tab === "petugas" && (
           <OfficersTab
             officers={officers}
@@ -186,6 +226,7 @@ export function AdminPortal() {
         )}
         {tab === "pengaturan" && summary && (
           <SettingsTab
+            key={summary.updated_at}
             initial={summary.settings}
             onSaved={() => void loadAdminData()}
           />
@@ -199,10 +240,12 @@ export function AdminPortal() {
 function AdminLoginView({
   authMode,
   keyRequired,
+  sessionError,
   onSuccess,
 }: {
   authMode: "supabase" | "key" | "demo-open";
   keyRequired: boolean;
+  sessionError?: string | null;
   onSuccess: () => void;
 }) {
   const [tab, setTab] = useState<"key" | "supabase" | "local-account">(
@@ -224,7 +267,9 @@ function AdminLoginView({
           ? { mode: "supabase", email: email.trim(), password }
           : tab === "local-account" && email.trim()
             ? { mode: "local-account", email: email.trim(), password }
-            : { mode: keyRequired ? "key" : "demo", name: name.trim() || undefined, password: password || undefined };
+            : tab === "local-account"
+              ? { mode: "demo", name: name.trim() || undefined }
+              : { mode: keyRequired ? "key" : "demo", name: name.trim() || undefined, password: password || undefined };
       const res = await fetch("/api/admin/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -253,11 +298,11 @@ function AdminLoginView({
               <button type="button" role="tab" aria-selected={tab === "supabase"} className={tab === "supabase" ? styles.tabBtnActive : styles.tabBtn} onClick={() => setTab("supabase")}>
                 Supabase Auth
               </button>
-            ) : (
+            ) : !keyRequired ? (
               <button type="button" role="tab" aria-selected={tab === "local-account"} className={tab === "local-account" ? styles.tabBtnActive : styles.tabBtn} onClick={() => setTab("local-account")}>
                 Akun / Demo
               </button>
-            )}
+            ) : null}
             <button type="button" role="tab" aria-selected={tab === "key"} className={tab === "key" ? styles.tabBtnActive : styles.tabBtn} onClick={() => setTab("key")}>
               Kunci Admin
             </button>
@@ -292,7 +337,7 @@ function AdminLoginView({
                 </label>
               )}
               <p className={styles.hint}>
-                Jika `ADMIN_API_KEY` belum diset di development lokal, kamu dapat masuk langsung dalam mode demo untuk membuat dan menguji akun petugas.
+                Jika ADMIN_API_KEY belum diset di development lokal, kamu dapat masuk langsung dalam mode demo untuk membuat dan menguji akun petugas.
               </p>
             </>
           ) : (
@@ -302,13 +347,13 @@ function AdminLoginView({
                 <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Admin Utama" maxLength={60} />
               </label>
               <label className={styles.field}>
-                <span>Kunci admin (ADMIN_API_KEY)</span>
+                <span>{keyRequired ? "Kunci admin (ADMIN_API_KEY)" : "Kunci admin (opsional di mode demo)"}</span>
                 <input required={keyRequired} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
               </label>
             </>
           )}
 
-          {error && <p className={styles.msgErr} role="alert">{error}</p>}
+          {(error || sessionError) && <p className={styles.msgErr} role="alert">{error || sessionError}</p>}
           <button type="submit" className={styles.primaryBtn} disabled={busy}>
             {busy ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <KeyRound size={15} aria-hidden="true" />}
             Masuk Admin
@@ -319,7 +364,7 @@ function AdminLoginView({
   );
 }
 
-function OverviewTab({ summary }: { summary: AdminDashboardSummary }) {
+function OverviewTab({ summary, radarUrl }: { summary: AdminDashboardSummary; radarUrl: string }) {
   const integrationLabels: Array<[string, boolean]> = [
     ["Supabase (DB/Auth/Storage)", summary.integrations.supabase],
     ["Gemini Vision AI", summary.integrations.gemini],
@@ -349,7 +394,7 @@ function OverviewTab({ summary }: { summary: AdminDashboardSummary }) {
             <h2>Status Integrasi &amp; Mode Server</h2>
             <p>Mode penyimpanan: <strong>{summary.mode}</strong> · Autentikasi: <strong>{summary.authMode}</strong> (hanya menampilkan status ada/tidaknya konfigurasi, bukan isi kunci rahasia).</p>
           </div>
-          <Link href="/dashboard" className={styles.secondaryBtn}>Buka Radar &amp; Triage</Link>
+          <a href={radarUrl} className={styles.secondaryBtn}>Buka Radar &amp; Triage</a>
         </div>
         <div className={styles.flagsGrid}>
           {integrationLabels.map(([label, enabled]) => (
@@ -515,7 +560,7 @@ function OfficersTab({
             {editingId && (
               <button type="button" className={styles.secondaryBtn} onClick={resetForm} disabled={busy}>Batal edit</button>
             )}
-            {feedback && <p className={feedback.kind === "ok" ? styles.msgOk : styles.msgErr} role="status">{feedback.text}</p>}
+            {feedback && <p className={feedback.kind === "ok" ? styles.msgOk : styles.msgErr} role={feedback.kind === "ok" ? "status" : "alert"}>{feedback.text}</p>}
           </div>
         </form>
       </section>
@@ -555,13 +600,13 @@ function OfficersTab({
                         <button type="button" className={styles.secondaryBtn} onClick={() => startEdit(officer)} disabled={busy}>
                           <PencilLine size={13} aria-hidden="true" /> Edit
                         </button>
-                        <button type="button" className={styles.secondaryBtn} onClick={() => void toggleActive(officer)} disabled={busy}>
+                        <button type="button" className={styles.secondaryBtn} onClick={() => void toggleActive(officer)} disabled={busy || officer.id === currentSessionId}>
                           {officer.active ? "Nonaktifkan" : "Aktifkan"}
                         </button>
                         {confirmDeleteId === officer.id ? (
                           <>
-                            <button type="button" className={styles.dangerBtn} onClick={() => void handleDelete(officer.id)} disabled={busy}>Ya, hapus</button>
-                            <button type="button" className={styles.secondaryBtn} onClick={() => setConfirmDeleteId(null)} disabled={busy}>Batal</button>
+                            <button type="button" className={styles.dangerBtn} onClick={() => void handleDelete(officer.id)} disabled={busy} aria-label={`Konfirmasi hapus akun ${officer.name}`}>Ya, hapus</button>
+                            <button type="button" className={styles.secondaryBtn} onClick={() => setConfirmDeleteId(null)} disabled={busy} aria-label={`Batal hapus akun ${officer.name}`}>Batal</button>
                           </>
                         ) : (
                           <button

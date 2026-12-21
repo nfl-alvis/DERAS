@@ -174,7 +174,7 @@ export function LandingPage() {
         <section className="landing-risk-band" id="risiko" aria-labelledby="landing-status-title">
           <div className="landing-container">
             <div className="landing-section-head">
-              <h2>Cara membaca status wilayah</h2>
+              <h2 id="landing-status-title">Cara membaca status wilayah</h2>
               <p>
                 Bobot dihitung dari laporan yang sudah lolos verifikasi dan masih berstatus aktif atau sedang ditangani. Genangan aktif atau sumbatan parah menambah +3, sedang +2, dan ringan +1.
               </p>
@@ -199,7 +199,7 @@ export function LandingPage() {
         <section className="landing-roles" aria-labelledby="landing-roles-title">
           <div className="landing-container">
             <div className="landing-section-head">
-              <h2>Dua alat untuk lapangan dan pemantauan</h2>
+              <h2 id="landing-roles-title">Dua alat untuk lapangan dan pemantauan</h2>
               <p>
                 Warga mengirim bukti langsung dari jalan melalui ponsel; pengurus RT/RW dan relawan memantau prioritas pembersihan dari satu halaman peta.
               </p>

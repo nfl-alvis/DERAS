@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { ArrowRight, CheckCircle2, ChevronRight, CloudLightning, CloudRain, Droplets, LoaderCircle, MapPinned, Navigation, RefreshCw, ShieldAlert } from "lucide-react";
 import { RISK_COLORS, type Alert, type DashboardSnapshot, type Report, type RiskThresholds, type ZoneSnapshot } from "@/types/deras";
-import { DEFAULT_RISK_THRESHOLDS, reportRiskWeight } from "@/lib/risk";
+import { DEFAULT_RISK_THRESHOLDS, distanceMeters, effectiveZoneRadius, reportRiskWeight } from "@/lib/risk";
 import { formatTime, issueLabel, readApiError, relativeTime, sourceLabel } from "./formatters";
 import { ZoneTrendChart } from "./zone-trend-chart";
 import styles from "./radar.module.css";
@@ -25,7 +25,7 @@ interface CurrentZoneRailProps {
 }
 
 export function CurrentZoneRail({ zone, zones, reports, alerts = [], selectedZoneId, referenceTime, thresholds, onSelectZone, onOpenReport, onSnapshot, onAuthRequired }: CurrentZoneRailProps) {
-  const ordered = [...zones].sort((a, b) => b.risk_score - a.risk_score || a.name.localeCompare(b.name));
+  const ordered = [...zones].sort((a, b) => b.risk_score - a.risk_score || b.report_weight - a.report_weight || a.name.localeCompare(b.name));
   const selectedIndex = ordered.findIndex((item) => item.id === selectedZoneId);
   const stale = zone?.weather_expires_at ? Date.parse(zone.weather_expires_at) < Date.parse(referenceTime) : false;
   const zoneAlerts = useMemo(
@@ -72,7 +72,7 @@ export function CurrentZoneRail({ zone, zones, reports, alerts = [], selectedZon
           <div className={styles.zoneRiskSummary} style={{ "--zone-color": RISK_COLORS[zone.status] } as React.CSSProperties}>
             <span className={styles.riskStatusLabel}><i />{zone.status === "siaga" ? "Siaga banjir" : zone.status}</span>
             <div><strong>{zone.risk_score}</strong><span>Skor risiko<br />saat ini</span></div>
-            <div className={styles.riskTrack} aria-label={`Skor risiko ${zone.risk_score}, status ${zone.status}`}><i style={{ width: `${Math.min(zone.risk_score * 10, 100)}%` }} /></div>
+            <div className={styles.riskTrack} aria-label={`Skor risiko ${zone.risk_score}, status ${zone.status}`}><i style={{ width: `${Math.min((zone.risk_score / scaleMax) * 100, 100)}%` }} /></div>
           </div>
           {zone.is_simulated && <p className={styles.simulatedNotice}>Simulasi aktif di zona ini. Cuaca pengamatan tetap tersimpan.</p>}
           <div className={styles.zoneStepper} aria-label="Navigasi antar zona">
@@ -93,7 +93,7 @@ export function CurrentZoneRail({ zone, zones, reports, alerts = [], selectedZon
             <span>Perbarui</span>
           </button>
         </div>
-        {weatherNote && <p className={styles.weatherFeedback}>{weatherNote}</p>}
+        {weatherNote && <p className={styles.weatherFeedback} role="status">{weatherNote}</p>}
         <p className={styles.weatherCondition}>{zone.is_simulated ? <CloudLightning size={18} style={{ display: "inline", marginRight: 6, verticalAlign: "-3px", color: "var(--radar-demo)" }} aria-hidden="true" /> : null}{zone.effective_weather_condition}</p>
         <div className={styles.weatherReadings}>
           <div><Droplets size={19} aria-hidden="true" /><span>Skor hujan</span><strong>{zone.effective_rain_score}<small> / 5</small></strong></div>
@@ -154,14 +154,20 @@ interface CleanupQueueProps {
 function CleanupQueue({ reports, zones, onOpenReport, zoneScoped = false }: CleanupQueueProps) {
   const zoneById = useMemo(() => new Map(zones.map((zone) => [zone.id, zone])), [zones]);
   const queue = useMemo(() => reports
-    .filter((report) => report.status === "aktif" && report.ai_verified && report.verification_status === "verified" && (!zoneScoped || (report.zone_id && zoneById.has(report.zone_id))))
+    .filter((report) => {
+      if ((report.status !== "aktif" && report.status !== "ditangani") || !report.ai_verified || report.verification_status !== "verified") {
+        return false;
+      }
+      if (!zoneScoped) return true;
+      return zones.some((zone) => distanceMeters(zone, report) <= effectiveZoneRadius(zone));
+    })
     .sort((a, b) => {
       const riskA = a.zone_id ? zoneById.get(a.zone_id)?.risk_score ?? 0 : 0;
       const riskB = b.zone_id ? zoneById.get(b.zone_id)?.risk_score ?? 0 : 0;
       const weightA = reportRiskWeight(a);
       const weightB = reportRiskWeight(b);
       return riskB - riskA || weightB - weightA || Date.parse(a.created_at) - Date.parse(b.created_at);
-    }), [reports, zoneById, zoneScoped]);
+    }), [reports, zoneById, zones, zoneScoped]);
 
   return (
     <section className={styles.cleanupPanel} aria-labelledby="cleanup-title">

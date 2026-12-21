@@ -619,11 +619,17 @@ function ExitTrussBridge({
   useEffect(
     () => () => {
       Object.values(mats).forEach((m) => m.dispose());
+    },
+    [mats],
+  );
+
+  useEffect(
+    () => () => {
       disposePbrSet(concrete);
       disposePbrSet(rusty);
       disposePbrSet(wetPlaster);
     },
-    [concrete, mats, rusty, wetPlaster],
+    [concrete, rusty, wetPlaster],
   );
 
   const bayCount = 6;
@@ -875,12 +881,18 @@ function ExitEnvironment({ textures, anisotropy, lighting }: { textures: Drainag
   useEffect(
     () => () => {
       Object.values(mats).forEach((m) => m.dispose());
+    },
+    [mats],
+  );
+
+  useEffect(
+    () => () => {
       gaugeTex.dispose();
       foliageTex.dispose();
       disposePbrSet(stoneBank);
       disposePbrSet(concrete);
     },
-    [concrete, foliageTex, gaugeTex, mats, stoneBank],
+    [concrete, foliageTex, gaugeTex, stoneBank],
   );
 
   return (

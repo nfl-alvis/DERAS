@@ -160,13 +160,16 @@ export default function LocationMap({
 }: LocationMapProps) {
   const [basemap, setBasemap] = useState<BasemapKey>(() => {
     if (typeof window === "undefined") return "dark";
-    const saved = window.localStorage.getItem(BASEMAP_STORAGE_KEY);
-    return saved === "dark" || saved === "street" || saved === "satellite" ? saved : "dark";
+    try {
+      const saved = window.localStorage.getItem(BASEMAP_STORAGE_KEY);
+      return saved === "dark" || saved === "street" || saved === "satellite" ? saved : "dark";
+    } catch {
+      return "dark";
+    }
   });
   const [tileError, setTileError] = useState(false);
-  const [fallbackStreet, setFallbackStreet] = useState(false);
 
-  const activeLayer = BASEMAPS[fallbackStreet ? "street" : basemap];
+  const activeLayer = BASEMAPS[basemap];
   const center = useMemo<[number, number]>(
     () => [
       coordinates && isValidCoordinates(coordinates) ? coordinates.lat : DEFAULT_CENTER.lat,
@@ -197,10 +200,10 @@ export default function LocationMap({
       >
         <ZoomControl position="bottomleft" />
         <TileLayer
-          key={fallbackStreet ? "fallback-street" : basemap}
+          key={basemap}
           eventHandlers={{
             tileerror: () => {
-              if (!fallbackStreet && basemap !== "street") setFallbackStreet(true);
+              if (basemap !== "street") setBasemap("street");
               else setTileError(true);
             },
             tileload: () => setTileError(false),
@@ -213,7 +216,7 @@ export default function LocationMap({
         <MalangRegionLayer
           zones={zones}
           selectedZoneId={nearestZoneId}
-          basemap={fallbackStreet ? "street" : basemap}
+          basemap={basemap}
           onSelectZone={(_zoneId, latlng) => onChange(latlng.lat, latlng.lng)}
           onClickUnmonitored={(latlng) => onChange(latlng.lat, latlng.lng)}
           showLabels
@@ -241,6 +244,7 @@ export default function LocationMap({
               <Circle
                 center={[coordinates.lat, coordinates.lng]}
                 radius={Math.min(coordinates.accuracy, 220)}
+                interactive={false}
                 pathOptions={{ color: "#38bdf8", fillColor: "#38bdf8", fillOpacity: 0.12, weight: 1.5 }}
               />
             ) : null}
@@ -250,7 +254,6 @@ export default function LocationMap({
         <MapHudControls
           basemap={basemap}
           onBasemapChange={(next) => {
-            setFallbackStreet(false);
             setTileError(false);
             setBasemap(next);
             try {

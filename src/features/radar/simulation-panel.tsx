@@ -20,14 +20,16 @@ export default function SimulationPanel({ zones, onSnapshot }: SimulationPanelPr
   const [message, setMessage] = useState<{ kind: "error" | "success"; text: string } | null>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const simulated = zones.some((zone) => zone.is_simulated);
+  const effectiveTarget = target === "all" || zones.some((z) => z.id === target) ? target : "all";
+  const sortedZones = [...zones].sort((a, b) => a.name.localeCompare(b.name));
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        toggleRef.current?.focus();
-      }
+      if (event.key !== "Escape") return;
+      if (document.querySelector('[role="dialog"]')) return;
+      setOpen(false);
+      toggleRef.current?.focus();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -50,7 +52,7 @@ export default function SimulationPanel({ zones, onSnapshot }: SimulationPanelPr
           Accept: "application/json",
           ...(demoKey.trim() ? { "x-demo-key": demoKey.trim() } : {}),
         },
-        body: enabled ? JSON.stringify({ enabled: true, ...(target !== "all" ? { zoneIds: [target] } : {}) }) : undefined,
+        body: enabled ? JSON.stringify({ enabled: true, ...(effectiveTarget !== "all" ? { zoneIds: [effectiveTarget] } : {}) }) : undefined,
       });
       if (!response.ok) throw new Error(await readApiError(response));
       const body = (await response.json()) as SimulationResponse;
@@ -81,7 +83,7 @@ export default function SimulationPanel({ zones, onSnapshot }: SimulationPanelPr
       {open && (
         <div id="simulation-controls" className={styles.simulationControls}>
           <div className={styles.simulationIntro}><h3>Demo respons operasional</h3><p>Gunakan kondisi hujan lebat untuk memicu penilaian risiko dan alert. Laporan warga dan cuaca pengamatan asli tidak diubah.</p></div>
-          <div className={styles.simulationField}><label htmlFor="simulation-zone">Wilayah simulasi</label><select id="simulation-zone" value={target} onChange={(event) => setTarget(event.target.value)} disabled={busy !== null} className={styles.select}><option value="all">Semua zona terpantau</option>{zones.map((zone) => <option key={zone.id} value={zone.id}>{zone.name} · {zone.district}</option>)}</select></div>
+          <div className={styles.simulationField}><label htmlFor="simulation-zone">Wilayah simulasi</label><select id="simulation-zone" value={effectiveTarget} onChange={(event) => setTarget(event.target.value)} disabled={busy !== null} className={styles.select}><option value="all">Semua zona terpantau</option>{sortedZones.map((zone) => <option key={zone.id} value={zone.id}>{zone.name} · {zone.district}</option>)}</select></div>
           <div className={styles.simulationField}><label htmlFor="demo-key">Kunci demo <span>(opsional)</span></label><div className={styles.keyField}><input id="demo-key" type={showKey ? "text" : "password"} value={demoKey} onChange={(event) => setDemoKey(event.target.value)} placeholder="Diisi jika diwajibkan server" autoComplete="off" disabled={busy !== null} className={styles.keyInput} /><button type="button" onClick={() => setShowKey((visible) => !visible)} className={styles.revealKey} aria-label={showKey ? "Sembunyikan kunci demo" : "Tampilkan kunci demo"}>{showKey ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}</button></div></div>
           <div className={styles.simulationActions}>
             <button type="button" className={styles.simulateButton} disabled={busy !== null || zones.length === 0} onClick={() => void runSimulation(true)}>{busy === "enable" ? <LoaderCircle className="animate-spin" size={19} aria-hidden="true" /> : <CloudRain size={19} aria-hidden="true" />}{busy === "enable" ? "Mengaktifkan simulasi…" : simulated ? "Perbarui Hujan Lebat" : "Simulasi Hujan Lebat"}</button>

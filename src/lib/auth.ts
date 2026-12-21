@@ -137,11 +137,45 @@ export function isSameOriginRequest(request: Request): boolean {
   if (!origin) return true;
   try {
     const originHost = new URL(origin).host.toLowerCase();
-    const requestHost = (request.headers.get("x-forwarded-host") || request.headers.get("host") || new URL(request.url).host).toLowerCase();
+    const rawRequestHost = request.headers.get("x-forwarded-host") || request.headers.get("host") || new URL(request.url).host;
+    const requestHost = rawRequestHost.split(",")[0].trim().toLowerCase();
     return originHost === requestHost;
   } catch {
     return false;
   }
+}
+
+async function validateActiveCookieSession(
+  session: OfficerSession,
+  requireAdminRole: boolean,
+): Promise<OfficerSession | null> {
+  if (session.provider === "supabase") {
+    if (!validSupabaseEnvironment()) return null;
+    try {
+      const { data, error } = await getSupabaseAdmin().auth.admin.getUserById(session.sub);
+      const user = data?.user;
+      const isBanned = Boolean(user?.banned_until && Date.parse(user.banned_until) > Date.now());
+      if (error || !user || isBanned) return null;
+      const isAdmin = user.app_metadata?.role === "admin" || isAllowedAdminEmail(user.email);
+      const isOfficer = user.app_metadata?.role === "officer" || isAllowedOfficerEmail(user.email);
+      if (requireAdminRole ? !isAdmin : !isAdmin && !isOfficer) return null;
+      return { ...session, role: isAdmin ? "admin" : "petugas" };
+    } catch {
+      return null;
+    }
+  }
+  if (session.provider === "local-account") {
+    try {
+      const officers = await getRepository().listOfficers();
+      const account = officers.find((o) => o.id === session.sub);
+      if (!account || !account.active) return null;
+      if (requireAdminRole && account.role !== "admin") return null;
+      return { ...session, role: account.role, name: account.name };
+    } catch {
+      return null;
+    }
+  }
+  return session;
 }
 
 export interface AuthLookup {
@@ -195,11 +229,12 @@ export async function lookupAdminSession(request: Request): Promise<AuthLookup> 
     }
   }
 
-  // 3. Dedicated admin HttpOnly cookie (strictly requires role === "admin")
+  // 3. Dedicated admin HttpOnly cookie (strictly requires role === "admin" and active account)
   const adminToken = parseCookieHeader(request.headers.get("cookie"), ADMIN_COOKIE_NAME);
   const adminCookie = await verifyOfficerSessionToken(adminToken);
   if (adminCookie && adminCookie.role === "admin") {
-    return { session: adminCookie, viaCookie: true };
+    const verified = await validateActiveCookieSession(adminCookie, true);
+    if (verified) return { session: verified, viaCookie: true };
   }
 
   return { session: null, viaCookie: false };
@@ -252,11 +287,12 @@ export async function lookupOfficerSession(request: Request): Promise<AuthLookup
     }
   }
 
-  // 3. Officer cookie (or admin cookie elevating into Radar)
+  // 3. Officer cookie (verified active, or admin cookie elevating into Radar)
   const cookieToken = parseCookieHeader(request.headers.get("cookie"), OFFICER_COOKIE_NAME);
   const cookieSession = await verifyOfficerSessionToken(cookieToken);
   if (cookieSession) {
-    return { session: cookieSession, viaCookie: true };
+    const verified = await validateActiveCookieSession(cookieSession, false);
+    if (verified) return { session: verified, viaCookie: true };
   }
 
   const adminLookup = await lookupAdminSession(request);
@@ -419,9 +455,8 @@ export async function requireDemoOrOfficer(
 }
 
 function setNamedCookie(response: NextResponse, cookieName: string, token: string, request: Request): void {
-  const isHttps =
-    request.headers.get("x-forwarded-proto") === "https" ||
-    request.url.startsWith("https://");
+  const forwardedProto = (request.headers.get("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase();
+  const isHttps = forwardedProto === "https" || request.url.startsWith("https://");
   response.cookies.set(cookieName, token, {
     httpOnly: true,
     sameSite: "lax",
@@ -440,9 +475,21 @@ export function applyAdminSessionCookie(response: NextResponse, token: string, r
 }
 
 export function clearSessionCookie(response: NextResponse): void {
-  response.cookies.set(OFFICER_COOKIE_NAME, "", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 0 });
+  response.cookies.set(OFFICER_COOKIE_NAME, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+    secure: process.env.NODE_ENV === "production",
+  });
 }
 
 export function clearAdminSessionCookie(response: NextResponse): void {
-  response.cookies.set(ADMIN_COOKIE_NAME, "", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 0 });
+  response.cookies.set(ADMIN_COOKIE_NAME, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+    secure: process.env.NODE_ENV === "production",
+  });
 }

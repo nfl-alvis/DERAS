@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { KeyRound, LoaderCircle, LogOut, ShieldCheck, X } from "lucide-react";
 import type { OfficerSession, OfficerSessionResponse } from "@/types/deras";
 import { readApiError } from "./formatters";
@@ -33,7 +33,8 @@ export function useOfficerSession() {
   }, [refresh]);
 
   const logout = useCallback(async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
+    const res = await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+    if (!res?.ok) return;
     setSession(null);
     void refresh();
   }, [refresh]);
@@ -97,13 +98,41 @@ export function OfficerLoginModal({ authMode, keyRequired, hasLocalAccounts = fa
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        event.stopImmediatePropagation();
+        onClose();
+      }
+      if (event.key === "Tab") {
+        const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        );
+        if (!focusable || focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
     };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKeyDown, true);
+      previousFocus?.focus();
+    };
   }, [onClose]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -133,14 +162,14 @@ export function OfficerLoginModal({ authMode, keyRequired, hasLocalAccounts = fa
   };
 
   return (
-    <div className={styles.modalBackdrop} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div className={styles.authDialog} role="dialog" aria-modal="true" aria-labelledby="officer-login-title">
+    <div className={styles.modalBackdrop} style={{ zIndex: 3100 }} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div ref={dialogRef} className={styles.authDialog} role="dialog" aria-modal="true" aria-labelledby="officer-login-title">
         <header className={styles.dialogHeader}>
           <div>
             <p className={styles.eyebrow}>Akses Operasional</p>
             <h2 id="officer-login-title">Masuk Petugas DERAS</h2>
           </div>
-          <button type="button" className={styles.dialogClose} onClick={onClose} aria-label="Tutup dialog masuk petugas">
+          <button ref={closeRef} type="button" className={styles.dialogClose} onClick={onClose} aria-label="Tutup dialog masuk petugas">
             <X size={20} aria-hidden="true" />
           </button>
         </header>
@@ -155,9 +184,11 @@ export function OfficerLoginModal({ authMode, keyRequired, hasLocalAccounts = fa
                 Akun Petugas
               </button>
             )}
-            <button type="button" role="tab" aria-selected={tab === "key"} className={tab === "key" ? styles.authTabActive : styles.authTab} onClick={() => setTab("key")}>
-              {keyRequired ? "Kunci Petugas" : "Mode Demo"}
-            </button>
+            {(keyRequired || authMode !== "supabase") && (
+              <button type="button" role="tab" aria-selected={tab === "key"} className={tab === "key" ? styles.authTabActive : styles.authTab} onClick={() => setTab("key")}>
+                {keyRequired ? "Kunci Petugas" : "Mode Demo"}
+              </button>
+            )}
           </div>
 
           {tab === "supabase" || tab === "local-account" ? (
@@ -171,7 +202,7 @@ export function OfficerLoginModal({ authMode, keyRequired, hasLocalAccounts = fa
                 <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
               </label>
               {tab === "local-account" && !hasLocalAccounts && (
-                <p className={styles.authHint}>Belum ada akun petugas. Buat lewat konsol admin (`admin.localhost:3000` atau `/admin`).</p>
+                <p className={styles.authHint}>Belum ada akun petugas. Buat lewat konsol admin (admin.localhost:3000 atau /admin).</p>
               )}
             </>
           ) : (

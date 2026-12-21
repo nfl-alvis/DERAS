@@ -100,7 +100,7 @@ export function ZoneTelemetryStrip({
               <strong>{zone.effective_weather_condition} (+{zone.effective_rain_score})</strong>
             </div>
             <div>
-              <span>Laporan 1 km</span>
+              <span>Laporan {zone.radius_meters >= 1000 ? `${Number((zone.radius_meters / 1000).toFixed(1))} km` : `${zone.radius_meters} m`}</span>
               <strong>+{zone.report_weight}</strong>
             </div>
             <div>
@@ -137,7 +137,7 @@ export function ZoneTelemetryStrip({
           type="button"
           className="lapor-notif-toggle"
           onClick={() => void pwa.requestNotifications()}
-          disabled={pwa.notificationPermission === "granted" || pwa.notificationPermission === "unsupported"}
+          disabled={pwa.notificationPermission === "granted" || pwa.notificationPermission === "denied" || pwa.notificationPermission === "unsupported"}
         >
           {pwa.notificationPermission === "granted" ? (
             <><CheckCircle2 size={14} aria-hidden="true" /> Notifikasi aktif</>
@@ -153,6 +153,7 @@ export function ZoneTelemetryStrip({
           <ArrowUpRight size={14} aria-hidden="true" />
         </Link>
       </div>
+      {pwa.notificationError ? <p className="lapor-field-error" role="alert">{pwa.notificationError}</p> : null}
 
       {isMobileWeb && !pwa.installed && pwa.installAvailable ? (
         <button className="lapor-install-card" type="button" onClick={() => void pwa.install()}>

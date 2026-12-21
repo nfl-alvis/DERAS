@@ -132,8 +132,8 @@ export async function POST(request: Request): Promise<Response> {
       return response;
     }
 
-    if (isProductionStrict()) {
-      return json({ error: "Autentikasi petugas belum dikonfigurasi pada server produksi." }, 503);
+    if (isProductionStrict() || validSupabaseEnvironment()) {
+      return json({ error: "Mode demo dinonaktifkan. Gunakan akun Supabase Auth atau OFFICER_API_KEY." }, validSupabaseEnvironment() ? 401 : 503);
     }
 
     const displayName = name || "Petugas Demo";

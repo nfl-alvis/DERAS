@@ -3,6 +3,7 @@ import { json, serverError } from "@/lib/api";
 import { requireAdmin } from "@/lib/auth";
 import { getRepository } from "@/lib/repository";
 import { invalidateOperationalSettingsCache } from "@/lib/settings-cache";
+import { autoDeliverAfterMutation, captureTelegramAlertBaseline } from "@/lib/telegram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,8 +38,12 @@ export async function PATCH(request: Request): Promise<Response> {
       return json({ error: parsed.error.issues[0]?.message ?? "Pengaturan tidak valid." }, 400);
     }
     const repo = getRepository();
+    const alertBaseline = await captureTelegramAlertBaseline(repo);
     const updated = await repo.updateSettings(parsed.data);
     invalidateOperationalSettingsCache();
+    if (parsed.data.waspada_threshold !== undefined || parsed.data.siaga_threshold !== undefined) {
+      await autoDeliverAfterMutation(repo, alertBaseline, () => repo.listAlerts());
+    }
     await repo.appendAuditLog({
       actor_id: auth.session.sub,
       actor_name: auth.session.name,

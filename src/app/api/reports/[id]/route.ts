@@ -3,7 +3,8 @@ import { json, serverError } from "@/lib/api";
 import { requireOfficer } from "@/lib/auth";
 import { getRepository } from "@/lib/repository";
 import type { ProofImageInput } from "@/lib/repository/types";
-import { InputValidationError, validateImage } from "@/lib/validation";
+import { autoDeliverAfterMutation, captureTelegramAlertBaseline } from "@/lib/telegram";
+import { InputValidationError, MAX_REPORT_IMAGE_BYTES, validateImage } from "@/lib/validation";
 import type { UpdateReportStatusResponse } from "@/types/deras";
 
 export const runtime = "nodejs";
@@ -37,6 +38,7 @@ export async function PATCH(
     const contentType = (request.headers.get("content-type") || "").toLowerCase();
     const repository = getRepository();
     const actor = auth.session.name;
+    const alertBaseline = await captureTelegramAlertBaseline(repository);
 
     if (contentType.startsWith("multipart/form-data")) {
       const formData = await request.formData();
@@ -46,10 +48,16 @@ export async function PATCH(
         return json({ error: "Status laporan harus aktif, ditangani, atau selesai." }, 400);
       }
       const rawNote = formData.get("note");
-      const note = typeof rawNote === "string" ? rawNote.trim().slice(0, 240) : undefined;
+      if (typeof rawNote === "string" && rawNote.trim().length > 240) {
+        return json({ error: "Catatan penanganan maksimal 240 karakter." }, 400);
+      }
+      const note = typeof rawNote === "string" ? rawNote.trim() : undefined;
       let proofImage: ProofImageInput | undefined;
       const file = formData.get("resolution_image");
       if (file instanceof File && file.size > 0) {
+        if (file.size > MAX_REPORT_IMAGE_BYTES) {
+          return json({ error: "Ukuran foto bukti melebihi batas 5 MB." }, 400);
+        }
         const bytes = new Uint8Array(await file.arrayBuffer());
         const mime = validateImage(bytes, file.type);
         proofImage = { bytes, mime };
@@ -60,6 +68,7 @@ export async function PATCH(
         return json({ error: "Laporan terverifikasi tidak ditemukan." }, 404);
       }
       const snapshot = await repository.snapshot();
+      await autoDeliverAfterMutation(repository, alertBaseline, async () => snapshot.alerts);
       const labels = {
         aktif: "aktif kembali",
         ditangani: "sedang ditangani",
@@ -93,6 +102,7 @@ export async function PATCH(
         return json({ error: "Laporan yang menunggu tinjauan tidak ditemukan." }, 404);
       }
       const snapshot = await repository.snapshot();
+      await autoDeliverAfterMutation(repository, alertBaseline, async () => snapshot.alerts);
       const response: UpdateReportStatusResponse = {
         ok: true,
         report,
@@ -112,6 +122,7 @@ export async function PATCH(
     }
 
     const snapshot = await repository.snapshot();
+    await autoDeliverAfterMutation(repository, alertBaseline, async () => snapshot.alerts);
     const labels = {
       aktif: "aktif kembali",
       ditangani: "sedang ditangani",
@@ -127,6 +138,9 @@ export async function PATCH(
   } catch (error) {
     if (error instanceof InputValidationError) return json({ error: error.message, field: error.field }, 400);
     if (error instanceof SyntaxError) return json({ error: "Body JSON tidak valid." }, 400);
+    if (error instanceof TypeError && /form|multipart/i.test(error.message)) {
+      return json({ error: "Form multipart tidak dapat dibaca." }, 400);
+    }
     return serverError(error);
   }
 }
@@ -146,6 +160,14 @@ export async function DELETE(
     const repository = getRepository();
     const deleted = await repository.deleteReport(id);
     if (!deleted) return json({ error: "Laporan tidak ditemukan." }, 404);
+    await repository.appendAuditLog({
+      actor_id: auth.session.sub,
+      actor_name: auth.session.name,
+      action: "report.delete",
+      target_type: "report",
+      target_id: id,
+      summary: `Menghapus laporan (${id.slice(0, 8)}).`,
+    });
     return json({ ok: true, deletedId: id, snapshot: await repository.snapshot(), message: "Laporan dihapus dan skor risiko diperbarui." });
   } catch (error) {
     return serverError(error);

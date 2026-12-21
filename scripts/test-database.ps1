@@ -41,10 +41,15 @@ try {
 
   $files = [ordered] @{
     (Join-Path $root 'supabase/tests/00_test_bootstrap.sql') = '/tmp/00_test_bootstrap.sql'
-    (Join-Path $root 'supabase/migrations/202612190001_initial_schema.sql') = '/tmp/01_schema.sql'
-    (Join-Path $root 'supabase/seed.sql') = '/tmp/02_seed.sql'
-    (Join-Path $root 'supabase/tests/risk_logic.sql') = '/tmp/03_tests.sql'
   }
+  $migrations = Get-ChildItem (Join-Path $root 'supabase/migrations') -Filter '*.sql' | Sort-Object Name
+  $idx = 1
+  foreach ($m in $migrations) {
+    $files[$m.FullName] = ("/tmp/{0:D2}_{1}" -f $idx, $m.Name)
+    $idx += 1
+  }
+  $files[(Join-Path $root 'supabase/seed.sql')] = '/tmp/90_seed.sql'
+  $files[(Join-Path $root 'supabase/tests/risk_logic.sql')] = '/tmp/99_tests.sql'
 
   foreach ($source in $files.Keys) {
     Invoke-DbTestCommand -Arguments @('cp', $source, "${containerName}:$($files[$source])")

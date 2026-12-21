@@ -73,6 +73,7 @@ export default function ReportDetail({ report, zone, onClose, onAuthRequired, on
   const handleProofPick = async (file: File | undefined) => {
     if (!file) return;
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      if (proofInputRef.current) proofInputRef.current.value = "";
       setFeedback({ kind: "error", text: "Foto bukti harus JPEG, PNG, atau WebP." });
       return;
     }
@@ -81,6 +82,7 @@ export default function ReportDetail({ report, zone, onClose, onAuthRequired, on
     try {
       const processed = await compressReportImage(file);
       if (processed.file.size > 5 * 1024 * 1024) {
+        if (proofInputRef.current) proofInputRef.current.value = "";
         setFeedback({ kind: "error", text: "Ukuran foto bukti melebihi 5 MB." });
         return;
       }
@@ -298,6 +300,8 @@ export default function ReportDetail({ report, zone, onClose, onAuthRequired, on
                   <input
                     ref={proofInputRef}
                     type="file"
+                    tabIndex={-1}
+                    aria-label="Pilih foto bukti sesudah penanganan"
                     accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                     className="sr-only"
                     onChange={(e) => void handleProofPick(e.target.files?.[0])}

@@ -14,7 +14,7 @@ import { getWibHour, getWibLightingPreset, getWibPeriod } from "../src/features/
 import { createDemoState } from "../src/lib/demo-data";
 import { normalizeSupabaseReportRow } from "../src/lib/repository/supabase";
 import { checkRateLimit, checkRateLimitAsync, checkReportRateLimit, resetRateLimitsForTest } from "../src/lib/rate-limit";
-import { createOfficerSessionToken, isAllowedOfficerEmail, isSameOriginRequest, requireAdmin, OFFICER_COOKIE_NAME, verifyOfficerSessionToken } from "../src/lib/auth";
+import { createOfficerSessionToken, isAllowedOfficerEmail, isSameOriginRequest, lookupOfficerSession, requireAdmin, OFFICER_COOKIE_NAME, verifyOfficerSessionToken } from "../src/lib/auth";
 import { hashPassword, verifyPassword } from "../src/lib/passwords";
 import { isAdminHost, resolveAdminSubdomainOrigin } from "../src/lib/admin-host";
 import { redactReporterName, projectReportForViewer } from "../src/lib/privacy";
@@ -51,7 +51,7 @@ function verification(overrides: Partial<GeminiVerification> = {}): GeminiVerifi
   };
 }
 
-function createInput(lat = -7.9532, lng = 112.6147): CreateReportInput {
+function createInput(lat = -7.9570, lng = 112.6324): CreateReportInput {
   return {
     bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]),
     mime: "image/png", lat, lng, description: "Selokan tersumbat sampah dan sedimentasi cukup parah.",
@@ -897,23 +897,24 @@ test("wib-lighting: classifies Pagi, Siang, Senja, and Malam accurately in Asia/
   assert.equal(noonPreset.lampPoolIntensity, 0);
 });
 
-test("malang point-in-polygon resolves all 6 DERAS zone GeoJSON centroids and rejects outside coordinates", async () => {
+test("malang point-in-polygon resolves all 6 DERAS zones and 7 seeded reports inside their exact ADM4 polygons", async () => {
   const kel = JSON.parse(
     await readFile(path.join(process.cwd(), "public/geo/malang-kelurahan.geojson"), "utf8"),
   ) as GeoFeatureCollection<KelurahanProperties>;
-  const demoZones = createDemoState().zones;
+  const demo = createDemoState();
 
-  for (const z of demoZones) {
-    const feature = kel.features.find((f) => f.properties.adm4_code === z.adm4_code);
-    assert.ok(feature, `Expected GeoJSON feature for ${z.name} (${z.adm4_code})`);
-    const found = findKelurahanContainingPoint(feature.properties.lat, feature.properties.lng, kel.features);
-    assert.ok(found, `Expected polygon match for ${z.name} centroid`);
-    assert.equal(found?.adm4_code, z.adm4_code);
+  for (const z of demo.zones) {
+    const found = findKelurahanContainingPoint(z.lat, z.lng, kel.features);
+    assert.ok(found, `Expected polygon match for zone ${z.name} (${z.lat}, ${z.lng})`);
+    assert.equal(found?.adm4_code, z.adm4_code, `Zone ${z.name} should lie inside ${z.adm4_code}`);
   }
 
-  // Approximate Lowokwaru demo seed (-7.9532, 112.6147) actually lies inside Ketawanggede polygon.
-  const seedHit = findKelurahanContainingPoint(-7.9532, 112.6147, kel.features);
-  assert.equal(seedHit?.adm4_code, "35.73.05.1006");
+  for (const r of demo.reports) {
+    const zone = demo.zones.find((z) => z.id === r.zone_id);
+    assert.ok(zone);
+    const found = findKelurahanContainingPoint(r.lat, r.lng, kel.features);
+    assert.equal(found?.adm4_code, zone.adm4_code, `Seed report ${r.id} should lie inside ${zone.name}`);
+  }
 
   // Jakarta coordinate must not match any Malang kelurahan.
   assert.equal(findKelurahanContainingPoint(-6.2, 106.8, kel.features), null);
@@ -1097,4 +1098,59 @@ test("zone risk history: seeds 24h points, logs updates, validates UUID, and cle
 
   await repo.deleteZone(dinoyo.id);
   assert.equal((await repo.listZoneHistory(dinoyo.id, "7d")).length, 0);
+});
+
+test("security hardening: revokes deactivated local-account cookies, splits forwarded hosts, handles IPv6, and isolates rate-limit windows", async (t) => {
+  const dir = await temporaryDirectory(t);
+  const prevDir = process.env.DERAS_DATA_DIR;
+  process.env.DERAS_DATA_DIR = dir;
+  resetRepositoryForTest();
+  resetRateLimitsForTest();
+  t.after(() => {
+    resetRepositoryForTest();
+    resetRateLimitsForTest();
+    if (prevDir === undefined) delete process.env.DERAS_DATA_DIR;
+    else process.env.DERAS_DATA_DIR = prevDir;
+  });
+
+  // 1. Live cookie revocation for deactivated local account.
+  const repo = new LocalRepository(dir);
+  const officer = await repo.createOfficer({
+    name: "Siti Rahma",
+    email: "siti@deras.local",
+    password: "StrongPassword123!",
+    role: "petugas",
+    active: true,
+  });
+  const token = await createOfficerSessionToken({
+    sub: officer.id,
+    email: officer.email,
+    name: officer.name,
+    role: "petugas",
+    provider: "local-account",
+  });
+  assert.ok(token);
+  const req = () => new Request("http://localhost/api/zones", {
+    headers: { cookie: `${OFFICER_COOKIE_NAME}=${encodeURIComponent(token.token)}` },
+  });
+  assert.ok((await lookupOfficerSession(req())).session);
+  await repo.updateOfficer(officer.id, { active: false });
+  assert.equal((await lookupOfficerSession(req())).session, null);
+
+  // 2. Comma-separated x-forwarded-host in CSRF check + IPv6 host origin.
+  const sameOrigin = new Request("https://www.derasinfo.xyz/api/zones", {
+    method: "POST",
+    headers: {
+      origin: "https://www.derasinfo.xyz",
+      "x-forwarded-host": "www.derasinfo.xyz, proxy.internal",
+    },
+  });
+  assert.equal(isSameOriginRequest(sameOrigin), true);
+  assert.equal(resolveAdminSubdomainOrigin("[::1]:3000", "http:"), "http://admin.localhost:3000");
+
+  // 3. Cross-namespace rate-limit pruning must preserve longer windows.
+  const base = 10_000_000;
+  assert.equal(checkRateLimit("reports", "ip-x", { max: 1, windowMs: 600_000, now: base }).allowed, true);
+  assert.equal(checkRateLimit("fast", "ip-y", { max: 1, windowMs: 100, now: base + 500 }).allowed, true);
+  assert.equal(checkRateLimit("reports", "ip-x", { max: 1, windowMs: 600_000, now: base + 600 }).allowed, false);
 });

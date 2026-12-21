@@ -39,6 +39,7 @@ export function ZoneTrendChart({ zoneId, siagaThreshold, refreshToken }: ZoneTre
   const [range, setRange] = useState<"24h" | "7d">("24h");
   const [points, setPoints] = useState<ZoneRiskHistoryPoint[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -47,13 +48,19 @@ export function ZoneTrendChart({ zoneId, siagaThreshold, refreshToken }: ZoneTre
       signal: controller.signal,
       cache: "no-store",
     })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body: { points?: ZoneRiskHistoryPoint[] } | null) => {
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Gagal memuat riwayat tren.");
+        return (await res.json()) as { points?: ZoneRiskHistoryPoint[] };
+      })
+      .then((body) => {
         if (!active) return;
         setPoints(Array.isArray(body?.points) ? body.points : []);
+        setError(null);
       })
-      .catch(() => {
-        if (active) setPoints([]);
+      .catch((reason) => {
+        if (!active || controller.signal.aborted) return;
+        setPoints([]);
+        setError(reason instanceof Error ? reason.message : "Gagal memuat riwayat tren.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -74,11 +81,21 @@ export function ZoneTrendChart({ zoneId, siagaThreshold, refreshToken }: ZoneTre
     const usableW = CHART_W - PAD_X * 2;
     const usableH = CHART_H - PAD_TOP - PAD_BOTTOM;
 
+    const times = points.map((p) => Date.parse(p.recorded_at));
+    const minTime = Math.min(...times);
+    const maxTime = Math.max(...times);
+    const span = maxTime - minTime;
+
     const coords = points.map((p, idx) => {
-      const ratio = points.length === 1 ? 0.5 : idx / (points.length - 1);
+      const ratio =
+        points.length === 1
+          ? 0.5
+          : span > 0 && Number.isFinite(times[idx])
+            ? (times[idx] - minTime) / span
+            : idx / (points.length - 1);
       const x = PAD_X + ratio * usableW;
       const y = PAD_TOP + usableH - (p.risk_score / scaleTop) * usableH;
-      const rainH = (p.rain_score / scaleTop) * usableH;
+      const rainH = p.rain_score > 0 ? Math.max(2, (p.rain_score / scaleTop) * usableH) : 0;
       return { x, y, rainH, point: p };
     });
 
@@ -124,6 +141,7 @@ export function ZoneTrendChart({ zoneId, siagaThreshold, refreshToken }: ZoneTre
               className={range === key ? styles.trendSwitchActive : styles.trendSwitchBtn}
               onClick={() => {
                 setLoading(true);
+                setError(null);
                 setRange(key);
               }}
             >
@@ -135,6 +153,8 @@ export function ZoneTrendChart({ zoneId, siagaThreshold, refreshToken }: ZoneTre
 
       {loading && points.length === 0 ? (
         <p className={styles.trendEmpty}>Memuat riwayat...</p>
+      ) : error ? (
+        <p className={styles.trendEmpty} role="alert">{error}</p>
       ) : !metrics ? (
         <p className={styles.trendEmpty}>Belum ada riwayat pada rentang ini.</p>
       ) : (
@@ -155,18 +175,20 @@ export function ZoneTrendChart({ zoneId, siagaThreshold, refreshToken }: ZoneTre
               strokeDasharray="3 3"
               opacity="0.7"
             />
-            {metrics.coords.map((c) => (
-              <rect
-                key={c.point.id}
-                x={c.x - metrics.barW / 2}
-                y={metrics.baselineY - c.rainH}
-                width={metrics.barW}
-                height={Math.max(2, c.rainH)}
-                rx="1"
-                fill="#598ba1"
-                opacity="0.32"
-              />
-            ))}
+            {metrics.coords.map((c) =>
+              c.rainH > 0 ? (
+                <rect
+                  key={c.point.id}
+                  x={c.x - metrics.barW / 2}
+                  y={metrics.baselineY - c.rainH}
+                  width={metrics.barW}
+                  height={c.rainH}
+                  rx="1"
+                  fill="#598ba1"
+                  opacity="0.32"
+                />
+              ) : null,
+            )}
             {metrics.areaPath ? (
               <path d={metrics.areaPath} fill="#f59e0b" opacity="0.14" />
             ) : null}
@@ -190,7 +212,9 @@ export function ZoneTrendChart({ zoneId, siagaThreshold, refreshToken }: ZoneTre
               />
             ))}
             <text x={PAD_X} y={CHART_H - 3} fill="#7d96a2" fontSize="9">{metrics.firstLabel}</text>
-            <text x={CHART_W - PAD_X} y={CHART_H - 3} fill="#7d96a2" fontSize="9" textAnchor="end">{metrics.lastLabel}</text>
+            {metrics.coords.length > 1 && metrics.lastLabel !== metrics.firstLabel ? (
+              <text x={CHART_W - PAD_X} y={CHART_H - 3} fill="#7d96a2" fontSize="9" textAnchor="end">{metrics.lastLabel}</text>
+            ) : null}
           </svg>
           <div className={styles.trendStats}>
             <span>Min <strong>{metrics.min}</strong></span>

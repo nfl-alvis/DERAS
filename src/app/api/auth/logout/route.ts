@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { clearSessionCookie, isSameOriginRequest } from "@/lib/auth";
+import { clearAdminSessionCookie, clearSessionCookie, isSameOriginRequest } from "@/lib/auth";
 import { json } from "@/lib/api";
 
 export const runtime = "nodejs";
@@ -14,5 +14,6 @@ export async function POST(request: Request): Promise<Response> {
     { status: 200, headers: { "cache-control": "no-store, max-age=0" } },
   );
   clearSessionCookie(response);
+  clearAdminSessionCookie(response);
   return response;
 }

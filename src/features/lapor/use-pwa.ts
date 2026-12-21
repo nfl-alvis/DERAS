@@ -122,10 +122,15 @@ export function usePwa(alerts: Alert[] | null) {
 
   const install = useCallback(async () => {
     if (!installPrompt) return;
-    await installPrompt.prompt();
-    const choice = await installPrompt.userChoice;
-    if (choice.outcome === "accepted") setInstalled(true);
-    setInstallPrompt(null);
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice.outcome === "accepted") setInstalled(true);
+    } catch {
+      // Abaikan bila dialog instalasi dibatalkan atau dibatasi browser.
+    } finally {
+      setInstallPrompt(null);
+    }
   }, [installPrompt]);
 
   return { install, installAvailable: Boolean(installPrompt), installed, notificationPermission, notificationError, requestNotifications };

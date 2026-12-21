@@ -37,7 +37,7 @@ export function HistoryView({ reports, storedCount, loading, error, online, onRe
         <button type="button" onClick={onRefresh} disabled={loading || !online}><RefreshCw className={loading ? "lapor-spin" : ""} size={17} /> Perbarui</button>
       </div>
       {!online ? <div className="lapor-history-notice"><AlertCircle size={19} /><p>Kamu sedang offline. Riwayat tidak dapat diperbarui dan laporan baru tidak dikirim otomatis.</p></div> : null}
-      {error ? <div className="lapor-inline-error" role="alert"><AlertCircle size={22} /><div><strong>Riwayat belum dapat diperbarui</strong><p>{error}</p></div><button onClick={onRefresh}>Coba lagi</button></div> : null}
+      {error ? <div className="lapor-inline-error" role="alert"><AlertCircle size={22} /><div><strong>Riwayat belum dapat diperbarui</strong><p>{error}</p></div><button type="button" onClick={onRefresh} disabled={!online}>Coba lagi</button></div> : null}
 
       {loading && reports.length === 0 ? (
         <div className="lapor-loading-state" role="status"><FileClock size={25} /><LoaderCircle className="lapor-spin" size={20} /><span>Mengambil status laporanmu…</span></div>
@@ -61,6 +61,12 @@ export function HistoryView({ reports, storedCount, loading, error, online, onRe
                 {report.ai_summary ? <p className="lapor-history-summary"><strong>{report.verification_mode === "local-fallback" ? "Ringkasan penapisan lokal" : "Ringkasan AI"}</strong>{report.ai_summary}</p> : null}
                 {report.rejection_reason ? <p className="lapor-history-rejection"><strong>Alasan penolakan</strong>{report.rejection_reason}</p> : null}
                 <div className="lapor-history-location"><MapPin size={15} /><span>{report.lat.toFixed(5)}, {report.lng.toFixed(5)}</span><code>{report.id.slice(0, 8)}</code></div>
+                {report.resolution_image_url ? (
+                  <p className="lapor-history-summary">
+                    <strong>Bukti penanganan petugas tersedia</strong>
+                    {report.resolution_note || "Dokumentasi sesudah penanganan dapat dilihat pada panel Radar."}
+                  </p>
+                ) : null}
                 {report.is_demo ? <span className="lapor-demo-note">DATA DEMO</span> : null}
               </details>
             </article>
@@ -71,7 +77,7 @@ export function HistoryView({ reports, storedCount, loading, error, online, onRe
           <ShieldQuestion size={31} />
           <h2>Laporan belum ditemukan</h2>
           <p>ID laporan tersimpan di perangkat ini, tetapi server belum mengembalikan datanya. Coba perbarui saat koneksi stabil.</p>
-          <button className="lapor-button lapor-button-secondary" onClick={onRefresh} disabled={!online}>Periksa kembali</button>
+          <button type="button" className="lapor-button lapor-button-secondary" onClick={onRefresh} disabled={!online}>Periksa kembali</button>
         </div>
       ) : (
         <div className="lapor-empty-state">

@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Download, FileCheck2, ImageOff, LoaderCircle, Search, ShieldCheck, ShieldQuestion } from "lucide-react";
 import type { Report, ZoneSnapshot } from "@/types/deras";
 import { downloadTextFile, reportsToCsv, reportsToGeoJson } from "./export-data";
@@ -16,45 +16,62 @@ interface ReportFeedProps {
   reports: Report[];
   zones: ZoneSnapshot[];
   officerAuthenticated: boolean;
+  reviewRefreshKey?: number;
   onAuthRequired: () => void;
   onOpenReport: (report: Report) => void;
 }
 
-export default function ReportFeed({ reports, zones, officerAuthenticated, onAuthRequired, onOpenReport }: ReportFeedProps) {
+export default function ReportFeed({ reports, zones, officerAuthenticated, reviewRefreshKey = 0, onAuthRequired, onOpenReport }: ReportFeedProps) {
   const [filter, setFilter] = useState<FeedFilter>("aktif");
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [reviewReports, setReviewReports] = useState<Report[]>([]);
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const reviewAbortRef = useRef<AbortController | null>(null);
   const zoneById = useMemo(() => new Map(zones.map((zone) => [zone.id, zone])), [zones]);
   const verified = useMemo(() => reports.filter((report) => report.ai_verified && report.verification_status === "verified"), [reports]);
 
-  const loadReviewQueue = useCallback(async () => {
+  const loadReviewQueue = useCallback(async (promptLoginOn401: boolean) => {
+    reviewAbortRef.current?.abort();
+    const controller = new AbortController();
+    reviewAbortRef.current = controller;
     setReviewLoading(true);
     setReviewError(null);
     try {
-      const response = await fetch("/api/reports/review", { cache: "no-store" });
+      const response = await fetch("/api/reports/review", { cache: "no-store", signal: controller.signal });
+      if (controller.signal.aborted) return;
       if (response.status === 401) {
         setReviewReports([]);
         setReviewError("Masuk sebagai petugas untuk meninjau antrean laporan.");
-        onAuthRequired();
+        if (promptLoginOn401) onAuthRequired();
         return;
       }
       if (!response.ok) throw new Error(await readApiError(response));
       setReviewReports((await response.json()) as Report[]);
     } catch (reason) {
+      if (controller.signal.aborted) return;
       setReviewError(reason instanceof Error ? reason.message : "Gagal memuat antrean tinjauan.");
     } finally {
-      setReviewLoading(false);
+      if (!controller.signal.aborted) setReviewLoading(false);
     }
   }, [onAuthRequired]);
 
   useEffect(() => {
     if (filter !== "tinjauan") return;
-    const timer = window.setTimeout(() => void loadReviewQueue(), 0);
-    return () => window.clearTimeout(timer);
-  }, [filter, officerAuthenticated, loadReviewQueue]);
+    if (!officerAuthenticated) {
+      const timer = window.setTimeout(() => {
+        setReviewReports([]);
+        setReviewError("Masuk sebagai petugas untuk meninjau antrean laporan.");
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    const timer = window.setTimeout(() => void loadReviewQueue(false), 0);
+    return () => {
+      window.clearTimeout(timer);
+      reviewAbortRef.current?.abort();
+    };
+  }, [filter, officerAuthenticated, reviewRefreshKey, loadReviewQueue]);
 
   const sourceList = filter === "tinjauan" ? reviewReports : verified;
 
@@ -97,7 +114,7 @@ export default function ReportFeed({ reports, zones, officerAuthenticated, onAut
               }}
               placeholder="Cari laporan atau wilayah"
             />
-            {query && <button type="button" onClick={() => setQuery("")} aria-label="Hapus pencarian">Hapus</button>}
+            {query && <button type="button" onClick={() => { setQuery(""); setVisibleCount(PAGE_SIZE); }} aria-label="Hapus pencarian">Hapus</button>}
           </label>
           <div className={styles.exportGroup} role="group" aria-label="Ekspor laporan">
             <button
@@ -119,7 +136,7 @@ export default function ReportFeed({ reports, zones, officerAuthenticated, onAut
           </div>
         </div>
       </div>
-      <div className={styles.feedFilters} aria-label="Filter status laporan">
+      <div className={styles.feedFilters} role="group" aria-label="Filter status laporan">
         {(["aktif", "ditangani", "selesai", "semua", "tinjauan"] as FeedFilter[]).map((status) => (
           <button
             key={status}

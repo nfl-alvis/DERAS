@@ -23,9 +23,8 @@ export function proxy(request: NextRequest) {
   }
 
   const host = request.headers.get("x-forwarded-host") || request.headers.get("host");
-  const protocol = request.headers.get("x-forwarded-proto")
-    ? `${request.headers.get("x-forwarded-proto")}:`
-    : request.nextUrl.protocol;
+  const rawProto = (request.headers.get("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase();
+  const protocol = rawProto === "http" || rawProto === "https" ? `${rawProto}:` : request.nextUrl.protocol;
 
   if (isAdminHost(host)) {
     const rewrittenPath = pathname === "/"

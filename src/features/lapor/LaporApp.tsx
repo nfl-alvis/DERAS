@@ -41,8 +41,16 @@ const OWN_REPORTS_KEY = "deras.own-report-ids.v1";
 const OWN_STATUSES_KEY = "deras.own-report-statuses.v1";
 
 function DraftThumbnail({ blob, alt }: { blob: Blob; alt: string }) {
-  const url = useMemo(() => URL.createObjectURL(blob), [blob]);
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    const objectUrl = URL.createObjectURL(blob);
+    const timer = window.setTimeout(() => setUrl(objectUrl), 0);
+    return () => {
+      window.clearTimeout(timer);
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [blob]);
+  if (!url) return <div className="lapor-draft-thumb" aria-hidden="true" />;
   // eslint-disable-next-line @next/next/no-img-element
   return <img className="lapor-draft-thumb" src={url} alt={alt} />;
 }
@@ -101,7 +109,7 @@ export function LaporApp() {
   const [snapshotLoading, setSnapshotLoading] = useState(true);
   const [snapshotError, setSnapshotError] = useState<string | null>(null);
   const online = useSyncExternalStore(subscribeToOnlineStatus, getOnlineStatus, getServerOnlineStatus);
-  const [ownIds, setOwnIds] = useState<string[]>(readOwnIds);
+  const [ownIds, setOwnIds] = useState<string[]>([]);
   const [historyReports, setHistoryReports] = useState<Report[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -213,6 +221,7 @@ export function LaporApp() {
 
   useEffect(() => {
     const initialRequest = window.setTimeout(() => {
+      setOwnIds(readOwnIds());
       void refreshSnapshot();
       void refreshDrafts();
       void checkOwnStatusChanges();
@@ -263,11 +272,23 @@ export function LaporApp() {
         onProgress: () => undefined,
         onVerifying: () => undefined,
       });
+      if (!response.ok && !response.report) {
+        setDraftFeedback({
+          kind: "error",
+          text: response.message || "Draf ditolak verifikasi. Periksa foto/deskripsi lalu kirim ulang.",
+        });
+        return;
+      }
       if (response.report?.id) saveReportId(response.report.id);
       await removeDraft(draft.id);
       await refreshDrafts();
       void refreshHistory();
-      setDraftFeedback({ kind: "ok", text: "Draf berhasil dikirim dan masuk ke Riwayat." });
+      setDraftFeedback({
+        kind: "ok",
+        text: response.ok
+          ? "Draf berhasil dikirim dan masuk ke Riwayat."
+          : "Draf masuk antrean tinjauan petugas.",
+      });
     } catch (error) {
       setDraftFeedback({
         kind: "error",
@@ -435,6 +456,10 @@ export function LaporApp() {
                       online={online}
                       initialDraft={editingDraft}
                       onSaved={saveReportId}
+                      onDraftSubmitted={async (draftId) => {
+                        await removeDraft(draftId);
+                        await refreshDrafts();
+                      }}
                       onDraftSaved={() => void refreshDrafts()}
                       onResetForm={resetFormSession}
                       onHistory={() => selectTab("riwayat")}

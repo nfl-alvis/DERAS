@@ -10,17 +10,17 @@ INSERT INTO public.zones (
   weather_condition, rain_score, weather_source
 ) VALUES
   ('10000000-0000-4000-8000-000000000001', 'Dinoyo', 'Lowokwaru',
-   '35.73.05.1004', -7.9385, 112.6106, 1000, 'Hujan Lebat', 4, 'seed_demo'),
+   '35.73.05.1004', -7.9442, 112.6082, 1000, 'Hujan Lebat', 4, 'seed_demo'),
   ('10000000-0000-4000-8000-000000000002', 'Lowokwaru', 'Lowokwaru',
-   '35.73.05.1011', -7.9532, 112.6147, 1000, 'Hujan Ringan', 2, 'seed_demo'),
+   '35.73.05.1011', -7.9570, 112.6324, 1000, 'Hujan Ringan', 2, 'seed_demo'),
   ('10000000-0000-4000-8000-000000000003', 'Blimbing', 'Blimbing',
-   '35.73.01.1005', -7.9409, 112.6416, 1000, 'Hujan Ringan', 2, 'seed_demo'),
+   '35.73.01.1005', -7.9446, 112.6460, 1000, 'Hujan Ringan', 2, 'seed_demo'),
   ('10000000-0000-4000-8000-000000000004', 'Sawojajar', 'Kedungkandang',
-   '35.73.03.1008', -7.9698, 112.6546, 1000, 'Hujan Sedang', 3, 'seed_demo'),
+   '35.73.03.1008', -7.9741, 112.6571, 1000, 'Hujan Sedang', 3, 'seed_demo'),
   ('10000000-0000-4000-8000-000000000005', 'Kedungkandang', 'Kedungkandang',
-   '35.73.03.1006', -7.9907, 112.6425, 1000, 'Berawan', 1, 'seed_demo'),
+   '35.73.03.1006', -7.9969, 112.6569, 1000, 'Berawan', 1, 'seed_demo'),
   ('10000000-0000-4000-8000-000000000006', 'Jodipan', 'Blimbing',
-   '35.73.01.1011', -7.9823, 112.6378, 1000, 'Hujan Lebat', 4, 'seed_demo')
+   '35.73.01.1011', -7.9882, 112.6407, 1000, 'Hujan Lebat', 4, 'seed_demo')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.reports (
@@ -32,7 +32,7 @@ INSERT INTO public.reports (
   (
     '20000000-0000-4000-8000-000000000001',
     '10000000-0000-4000-8000-000000000001',
-    'Relawan Dinoyo', -7.9388, 112.6110,
+    'Relawan Dinoyo', -7.9444, 112.6085,
     '/seed/reports/drainase-tersumbat.jpg',
     'Selokan di tepi Jalan Soekarno-Hatta tertutup sampah plastik dan sedimen; aliran air tersisa sangat kecil.',
     'verified', true, 'drainase_tersumbat', 'parah', 0.940,
@@ -44,7 +44,7 @@ INSERT INTO public.reports (
   (
     '20000000-0000-4000-8000-000000000002',
     '10000000-0000-4000-8000-000000000004',
-    'Warga Sawojajar', -7.9700, 112.6550,
+    'Warga Sawojajar', -7.9743, 112.6574,
     '/seed/reports/drainase-tersumbat.jpg',
     'Lubang inlet drainase dekat permukiman Sawojajar terhalang karung dan ranting setelah pembersihan taman.',
     'verified', true, 'drainase_tersumbat', 'sedang', 0.910,
@@ -56,7 +56,7 @@ INSERT INTO public.reports (
   (
     '20000000-0000-4000-8000-000000000003',
     '10000000-0000-4000-8000-000000000004',
-    'Kader RW Sawojajar', -7.9696, 112.6542,
+    'Kader RW Sawojajar', -7.9739, 112.6568,
     '/seed/reports/drainase-tersumbat.jpg',
     'Endapan pasir menutup sepertiga bagian bawah saluran di gang permukiman Sawojajar.',
     'verified', true, 'drainase_tersumbat', 'ringan', 0.890,
@@ -68,7 +68,7 @@ INSERT INTO public.reports (
   (
     '20000000-0000-4000-8000-000000000004',
     '10000000-0000-4000-8000-000000000003',
-    'Relawan Blimbing', -7.9412, 112.6420,
+    'Relawan Blimbing', -7.9448, 112.6462,
     '/seed/reports/genangan-kota-malang.jpg',
     'Genangan dangkal mulai terbentuk di sisi jalan permukiman Blimbing karena air tidak segera masuk ke inlet.',
     'verified', true, 'genangan', 'ringan', 0.920,
@@ -80,7 +80,7 @@ INSERT INTO public.reports (
   (
     '20000000-0000-4000-8000-000000000005',
     '10000000-0000-4000-8000-000000000002',
-    'Warga Lowokwaru', -7.9534, 112.6150,
+    'Warga Lowokwaru', -7.9572, 112.6326,
     '/seed/reports/drainase-tersumbat.jpg',
     'Sampah daun menutup sebagian gril saluran di Lowokwaru, namun aliran di bawah gril masih terlihat.',
     'verified', true, 'drainase_tersumbat', 'ringan', 0.870,
@@ -92,7 +92,7 @@ INSERT INTO public.reports (
   (
     '20000000-0000-4000-8000-000000000006',
     '10000000-0000-4000-8000-000000000005',
-    'Petugas Kedungkandang', -7.9910, 112.6429,
+    'Petugas Kedungkandang', -7.9971, 112.6572,
     '/seed/reports/drainase-tersumbat.jpg',
     'Saluran Kedungkandang tertahan sedimen tebal dan material padat pada pertemuan dua aliran.',
     'verified', true, 'drainase_tersumbat', 'parah', 0.950,
@@ -104,7 +104,7 @@ INSERT INTO public.reports (
   (
     '20000000-0000-4000-8000-000000000007',
     '10000000-0000-4000-8000-000000000006',
-    'Relawan Jodipan', -7.9825, 112.6381,
+    'Relawan Jodipan', -7.9884, 112.6409,
     '/seed/reports/genangan-kota-malang.jpg',
     'Genangan kecil sebelumnya telah surut setelah gril saluran Jodipan dibersihkan oleh relawan setempat.',
     'verified', true, 'genangan', 'ringan', 0.880,

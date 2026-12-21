@@ -127,6 +127,14 @@ export function useRadarData() {
     if (!hasRealtimeEnvironment()) return;
     let disposed = false;
     let cleanup: (() => void) | undefined;
+    let debounceTimer: number | undefined;
+
+    const scheduleRefresh = () => {
+      if (debounceTimer !== undefined) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        if (!disposed) void refresh();
+      }, 250);
+    };
 
     const connect = async () => {
       setRealtime("connecting");
@@ -137,13 +145,16 @@ export function useRadarData() {
           process.env.NEXT_PUBLIC_SUPABASE_URL as string,
           process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY as string,
         );
+        // Subscribe only to non-PII tables (public.reports SELECT is restricted to service_role).
         const channel = client
           .channel("deras-radar-public")
-          .on("postgres_changes", { event: "*", schema: "public", table: "zones" }, () => void refresh())
-          .on("postgres_changes", { event: "*", schema: "public", table: "reports" }, () => void refresh())
-          .on("postgres_changes", { event: "*", schema: "public", table: "alerts" }, () => void refresh())
+          .on("postgres_changes", { event: "*", schema: "public", table: "zones" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "alerts" }, scheduleRefresh)
           .subscribe((status) => {
-            if (!disposed) setRealtime(status === "SUBSCRIBED" ? "active" : status === "CHANNEL_ERROR" ? "polling" : "connecting");
+            if (disposed) return;
+            if (status === "SUBSCRIBED") setRealtime("active");
+            else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") setRealtime("polling");
+            else setRealtime("connecting");
           });
         cleanup = () => {
           void client.removeChannel(channel);
@@ -155,6 +166,7 @@ export function useRadarData() {
     void connect();
     return () => {
       disposed = true;
+      if (debounceTimer !== undefined) window.clearTimeout(debounceTimer);
       cleanup?.();
     };
   }, [refresh]);

@@ -32,6 +32,7 @@ export default function RadarDashboard() {
   const [allKelurahan, setAllKelurahan] = useState<KelurahanProperties[]>([]);
   const [pendingKelurahan, setPendingKelurahan] = useState<KelurahanProperties | null>(null);
   const [prefillZone, setPrefillZone] = useState<KelurahanProperties | null>(null);
+  const [reviewVersion, setReviewVersion] = useState(0);
   const closeReport = useCallback(() => setSelectedReport(null), []);
   const clearPrefill = useCallback(() => setPrefillZone(null), []);
   const zones = useMemo(() => snapshot?.zones ?? [], [snapshot]);
@@ -64,7 +65,7 @@ export default function RadarDashboard() {
   const criticalCount = zones.filter((zone) => zone.status === "siaga").length;
   const warningCount = zones.filter((zone) => zone.status === "waspada").length;
   const safeCount = zones.filter((zone) => zone.status === "aman").length;
-  const activeReports = reports.filter((report) => report.status === "aktif" && report.ai_verified && report.verification_status === "verified").length;
+  const activeReports = reports.filter((report) => (report.status === "aktif" || report.status === "ditangani") && report.ai_verified && report.verification_status === "verified").length;
 
   if (loading && !snapshot) return <DashboardSkeleton />;
 
@@ -125,7 +126,7 @@ export default function RadarDashboard() {
       )}
 
       {newAlerts.length > 0 && (
-        <section className={styles.emergencyStack} aria-label="Peringatan baru" aria-live="assertive">
+        <section className={styles.emergencyStack} aria-label="Peringatan baru">
           {newAlerts.map((alert) => (
             <article key={alert.id} className={`${styles.emergencyToast} ${styles[alert.severity === "siaga" ? "emergencyCritical" : "emergencyWarning"]}`} role="alert">
               <ShieldAlert size={24} aria-hidden="true" />
@@ -133,7 +134,7 @@ export default function RadarDashboard() {
                 <p>{alert.triggered_by === "simulasi" ? "Alert simulasi" : "Peringatan baru"} · {alert.zone_name ?? "Zona terpantau"}</p>
                 <h2>{alert.title}</h2>
                 <span>{alert.message}</span>
-                <button type="button" onClick={() => { setSelectedZoneId(alert.zone_id); dismissAlert(alert.id); document.getElementById("map-panel-title")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }); }}>Lihat zona di radar<ArrowRight size={18} aria-hidden="true" /></button>
+                <button type="button" onClick={() => { setStatusFilter("semua"); setSelectedZoneId(alert.zone_id); dismissAlert(alert.id); document.getElementById("map-panel-title")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }); }}>Lihat zona di radar<ArrowRight size={18} aria-hidden="true" /></button>
               </div>
               <button type="button" className={styles.dismissToast} aria-label={`Tutup alert ${alert.title}`} onClick={() => dismissAlert(alert.id)}><X size={20} aria-hidden="true" /></button>
             </article>
@@ -196,11 +197,14 @@ export default function RadarDashboard() {
                     {searchMatches.map((item) => {
                       const existing = zones.find((z) => z.adm4_code === item.adm4_code || z.name.toLowerCase() === item.name.toLowerCase());
                       return (
-                        <li key={item.adm4_code}>
+                        <li key={item.adm4_code} role="presentation">
                           <button
                             type="button"
+                            role="option"
+                            aria-selected={false}
                             onClick={() => {
                               if (existing) {
+                                setStatusFilter("semua");
                                 setSelectedZoneId(existing.id);
                                 setPendingKelurahan(null);
                               } else {
@@ -292,6 +296,7 @@ export default function RadarDashboard() {
             reports={reports}
             zones={zones}
             officerAuthenticated={officer.authenticated}
+            reviewRefreshKey={reviewVersion}
             onAuthRequired={officer.openModal}
             onOpenReport={setSelectedReport}
           />
@@ -313,9 +318,11 @@ export default function RadarDashboard() {
           onStatusUpdated={(updatedReport, nextSnapshot) => {
             applySnapshot(nextSnapshot);
             setSelectedReport(updatedReport);
+            setReviewVersion((v) => v + 1);
           }}
           onDeleted={(_, nextSnapshot) => {
             applySnapshot(nextSnapshot);
+            setReviewVersion((v) => v + 1);
           }}
         />
       )}

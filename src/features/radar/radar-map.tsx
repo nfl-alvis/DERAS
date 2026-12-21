@@ -66,10 +66,11 @@ function MapEffects({ zones, selectedZoneId }: Pick<RadarMapProps, "zones" | "se
   }, [map, zones]);
 
   useEffect(() => {
+    const selected = zones.find((zone) => zone.id === selectedZoneId);
+    if (!selected) return;
     const selectionChanged = previousSelection.current !== selectedZoneId;
     previousSelection.current = selectedZoneId;
-    const selected = zones.find((zone) => zone.id === selectedZoneId);
-    if (selected && selectionChanged && initialized.current) {
+    if (selectionChanged && initialized.current) {
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) map.setView([selected.lat, selected.lng], 14);
       else map.flyTo([selected.lat, selected.lng], 14, { duration: 0.65 });
     }
@@ -134,8 +135,12 @@ export default function RadarMap({ zones, reports, selectedZoneId, highlightedAd
   const defaultZoom = Number(process.env.NEXT_PUBLIC_DEFAULT_MAP_ZOOM) || 13;
   const [basemap, setBasemap] = useState<BasemapKey>(() => {
     if (typeof window === "undefined") return "dark";
-    const saved = window.localStorage.getItem(BASEMAP_STORAGE_KEY);
-    return saved === "dark" || saved === "street" || saved === "satellite" ? saved : "dark";
+    try {
+      const saved = window.localStorage.getItem(BASEMAP_STORAGE_KEY);
+      return saved === "dark" || saved === "street" || saved === "satellite" ? saved : "dark";
+    } catch {
+      return "dark";
+    }
   });
   const [mapError, setMapError] = useState(false);
   const errorCountRef = useRef(0);
@@ -154,7 +159,13 @@ export default function RadarMap({ zones, reports, selectedZoneId, highlightedAd
     sedang: L.divIcon({ className: styles.reportIcon, html: '<span class="report-dot report-dot--medium"></span>', iconSize: [44, 44], iconAnchor: [22, 22], popupAnchor: [0, -19] }),
     parah: L.divIcon({ className: styles.reportIcon, html: '<span class="report-dot report-dot--high"></span>', iconSize: [44, 44], iconAnchor: [22, 22], popupAnchor: [0, -21] }),
   }), []);
-  const visibleReports = reports.filter((report) => report.ai_verified && report.verification_status === "verified" && report.status !== "ditolak");
+  const visibleReports = reports.filter(
+    (report) =>
+      report.ai_verified &&
+      report.verification_status === "verified" &&
+      report.status !== "ditolak" &&
+      (zones.length === 0 || !report.zone_id || zones.some((z) => z.id === report.zone_id)),
+  );
   const zoneById = useMemo(() => new Map(zones.map((zone) => [zone.id, zone])), [zones]);
   const activeTile = BASEMAPS[basemap];
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronDown, LoaderCircle, MapPinPlus, PencilLine, Trash2 } from "lucide-react";
 import type { KelurahanProperties } from "@/lib/malang-boundaries";
 import type { CreateZoneResponse, DashboardSnapshot, DeleteZoneResponse, ZoneSnapshot } from "@/types/deras";
@@ -28,6 +28,7 @@ export default function ZoneManager({ zones, prefill, onPrefillConsumed, onSnaps
   const [radius, setRadius] = useState("1000");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!prefill) return;
@@ -42,7 +43,9 @@ export default function ZoneManager({ zones, prefill, onPrefillConsumed, onSnaps
       setLng(String(prefill.lng));
       setRadius("1000");
       setMessage({ kind: "ok", text: `Data ${prefill.name} (Kec. ${prefill.district}) siap ditambahkan.` });
-      document.getElementById("zone-manager-title")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+      document.getElementById("zone-manager-title")?.scrollIntoView({ behavior, block: "center" });
+      nameInputRef.current?.focus();
       onPrefillConsumed?.();
     }, 0);
     return () => window.clearTimeout(timer);
@@ -69,6 +72,9 @@ export default function ZoneManager({ zones, prefill, onPrefillConsumed, onSnaps
     setLng(String(zone.lng));
     setRadius(String(zone.radius_meters));
     setMessage(null);
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    document.getElementById("zone-manager-title")?.scrollIntoView({ behavior, block: "center" });
+    window.setTimeout(() => nameInputRef.current?.focus(), 0);
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -147,12 +153,12 @@ export default function ZoneManager({ zones, prefill, onPrefillConsumed, onSnaps
       {open && (
         <div id="zone-manager-form" className={styles.zoneManagerWrap}>
           <form className={styles.zoneManagerForm} onSubmit={handleSubmit}>
-            <label><span>Nama zona</span><input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Contoh: Klojen" /></label>
+            <label><span>Nama zona</span><input ref={nameInputRef} required value={name} onChange={(e) => setName(e.target.value)} placeholder="Contoh: Klojen" /></label>
             <label><span>Kecamatan</span><input required value={district} onChange={(e) => setDistrict(e.target.value)} placeholder="Contoh: Klojen" /></label>
             <label><span>Kota/Kabupaten</span><input required value={city} onChange={(e) => setCity(e.target.value)} /></label>
-            <label><span>Kode ADM4 BMKG</span><input required value={adm4} onChange={(e) => setAdm4(e.target.value)} placeholder="35.73.02.1001" /></label>
-            <label><span>Latitude</span><input required type="number" step="0.0001" value={lat} onChange={(e) => setLat(e.target.value)} /></label>
-            <label><span>Longitude</span><input required type="number" step="0.0001" value={lng} onChange={(e) => setLng(e.target.value)} /></label>
+            <label><span>Kode ADM4 BMKG</span><input required pattern="\d{2}\.\d{2}\.\d{2}\.\d{4}" title="Format XX.XX.XX.XXXX" value={adm4} onChange={(e) => setAdm4(e.target.value)} placeholder="35.73.02.1001" /></label>
+            <label><span>Latitude</span><input required type="number" step="any" min="-11" max="6" value={lat} onChange={(e) => setLat(e.target.value)} /></label>
+            <label><span>Longitude</span><input required type="number" step="any" min="95" max="141" value={lng} onChange={(e) => setLng(e.target.value)} /></label>
             <label><span>Radius (meter)</span><input required type="number" min="100" max="5000" value={radius} onChange={(e) => setRadius(e.target.value)} /></label>
             <div className={styles.zoneManagerActions}>
               <button type="submit" className={styles.simulateButton} disabled={busy}>
@@ -186,10 +192,10 @@ export default function ZoneManager({ zones, prefill, onPrefillConsumed, onSnaps
                     </button>
                     {confirmDeleteId === zone.id ? (
                       <>
-                        <button type="button" className={styles.dangerButtonSmall} onClick={() => void handleDelete(zone.id)} disabled={busy}>
+                        <button type="button" className={styles.dangerButtonSmall} onClick={() => void handleDelete(zone.id)} disabled={busy} aria-label={`Konfirmasi hapus zona ${zone.name}`}>
                           Ya, hapus
                         </button>
-                        <button type="button" onClick={() => setConfirmDeleteId(null)} disabled={busy}>
+                        <button type="button" onClick={() => setConfirmDeleteId(null)} disabled={busy} aria-label={`Batal hapus zona ${zone.name}`}>
                           Batal
                         </button>
                       </>

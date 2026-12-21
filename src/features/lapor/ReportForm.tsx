@@ -40,6 +40,7 @@ type ReportFormProps = {
   online: boolean;
   initialDraft?: OfflineReportDraft | null;
   onSaved: (id: string) => void;
+  onDraftSubmitted?: (draftId: string) => void | Promise<void>;
   onDraftSaved?: () => void;
   onResetForm: () => void;
   onHistory: () => void;
@@ -62,6 +63,7 @@ export function ReportForm({
   online,
   initialDraft,
   onSaved,
+  onDraftSubmitted,
   onDraftSaved,
   onResetForm,
   onHistory,
@@ -105,13 +107,20 @@ export function ReportForm({
     return findKelurahanContainingPoint(coordinates.lat, coordinates.lng, kelurahanFeatures);
   }, [coordinates, kelurahanFeatures]);
 
-  const preview = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
+  const [preview, setPreview] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!photo) {
+      const clear = window.setTimeout(() => setPreview(null), 0);
+      return () => window.clearTimeout(clear);
+    }
+    const objectUrl = URL.createObjectURL(photo);
+    const timer = window.setTimeout(() => setPreview(objectUrl), 0);
     return () => {
-      if (preview) URL.revokeObjectURL(preview);
+      window.clearTimeout(timer);
+      URL.revokeObjectURL(objectUrl);
     };
-  }, [preview]);
+  }, [photo]);
 
   useEffect(() => {
     if (result) {
@@ -241,7 +250,10 @@ export function ReportForm({
         onProgress: setUploadProgress,
         onVerifying: () => setSubmitPhase("verifying"),
       });
-      if (response.report?.id) onSaved(response.report.id);
+      if (response.report?.id) {
+        onSaved(response.report.id);
+        if (initialDraft?.id) await onDraftSubmitted?.(initialDraft.id);
+      }
       setResult(response);
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 0) {

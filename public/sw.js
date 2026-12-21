@@ -1,5 +1,6 @@
-const SHELL_CACHE = "deras-lapor-shell-v3";
-const RUNTIME_CACHE = "deras-lapor-runtime-v3";
+const SHELL_CACHE = "deras-lapor-shell-v4";
+const RUNTIME_CACHE = "deras-lapor-runtime-v4";
+const MAX_RUNTIME_ENTRIES = 60;
 const OFFLINE_URL = "/lapor/offline";
 const INSTALL_ASSETS = [
   OFFLINE_URL,
@@ -16,6 +17,20 @@ function isCacheableResponse(response) {
   const cacheControl = (response.headers.get("cache-control") || "").toLowerCase();
   if (cacheControl.includes("no-store") || cacheControl.includes("private")) return false;
   return true;
+}
+
+async function trimRuntimeCache(cache) {
+  const keys = await cache.keys();
+  if (keys.length <= MAX_RUNTIME_ENTRIES) return;
+  const overflow = keys.length - MAX_RUNTIME_ENTRIES;
+  await Promise.all(keys.slice(0, overflow).map((key) => cache.delete(key)));
+}
+
+async function putRuntime(request, response) {
+  if (!isCacheableResponse(response)) return;
+  const cache = await caches.open(RUNTIME_CACHE);
+  await cache.put(request, response);
+  await trimRuntimeCache(cache);
 }
 
 self.addEventListener("install", (event) => {
@@ -51,7 +66,7 @@ async function networkFirstNavigation(request) {
   try {
     const response = await fetch(request);
     if (isCacheableResponse(response) && new URL(request.url).pathname === "/lapor") {
-      await cache.put("/lapor", response.clone());
+      await putRuntime("/lapor", response.clone());
     }
     return response;
   } catch {
@@ -60,20 +75,22 @@ async function networkFirstNavigation(request) {
 }
 
 async function cacheFirstAsset(request) {
-  const cache = await caches.open(RUNTIME_CACHE);
-  const cached = await cache.match(request);
+  const cached = await caches.match(request);
   if (cached) return cached;
-  const response = await fetch(request);
-  if (isCacheableResponse(response)) await cache.put(request, response.clone());
-  return response;
+  try {
+    const response = await fetch(request);
+    await putRuntime(request, response.clone());
+    return response;
+  } catch {
+    return Response.error();
+  }
 }
 
 async function networkFirstAsset(request) {
-  const cache = await caches.open(RUNTIME_CACHE);
-  const cached = await cache.match(request);
+  const cached = await caches.match(request);
   try {
     const response = await fetch(request);
-    if (isCacheableResponse(response)) await cache.put(request, response.clone());
+    await putRuntime(request, response.clone());
     return response;
   } catch {
     return cached || Response.error();
@@ -85,15 +102,24 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  // Never intercept or cache API calls or admin console surfaces.
-  if (url.pathname.startsWith("/api/") || url.pathname === "/admin" || url.pathname.startsWith("/admin/")) return;
+  // Never intercept API calls, admin surfaces, or heavy immutable 3D/geo assets.
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname === "/admin" ||
+    url.pathname.startsWith("/admin/") ||
+    url.pathname.startsWith("/textures/") ||
+    url.pathname.startsWith("/hdri/") ||
+    url.pathname.startsWith("/geo/")
+  ) {
+    return;
+  }
 
   if (request.mode === "navigate" && (url.pathname === "/lapor" || url.pathname.startsWith("/lapor/"))) {
     event.respondWith(networkFirstNavigation(request));
     return;
   }
 
-  if (["script", "style"].includes(request.destination)) {
+  if (["script", "style", "manifest"].includes(request.destination)) {
     event.respondWith(networkFirstAsset(request));
     return;
   }

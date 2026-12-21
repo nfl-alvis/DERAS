@@ -105,7 +105,10 @@ export function loadMalangBoundaries(): Promise<{
       fetch("/geo/malang-kecamatan.geojson").then((res) => (res.ok ? res.json() : null)),
     ])
       .then(([kelurahan, kecamatan]) => {
-        if (!kelurahan?.features || !kecamatan?.features) return null;
+        if (!kelurahan?.features || !kecamatan?.features) {
+          cachedPromise = null;
+          return null;
+        }
         return {
           kelurahan: kelurahan as GeoFeatureCollection<KelurahanProperties>,
           kecamatan: kecamatan as GeoFeatureCollection<KecamatanProperties>,

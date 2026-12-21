@@ -100,7 +100,10 @@ export function disposePbrSet(set: PbrTextureSet) {
 
 export function useDrainageTextures(): { library: DrainageTextureLibrary; anisotropy: number } {
   const { gl } = useThree();
-  const anisotropy = useMemo(() => Math.min(8, gl.capabilities.getMaxAnisotropy()), [gl]);
+  const anisotropy = useMemo(() => {
+    const cap = typeof window !== "undefined" && window.innerWidth <= 768 ? 4 : 8;
+    return Math.min(cap, gl.capabilities.getMaxAnisotropy());
+  }, [gl]);
   const loaded = useTexture(TEXTURE_URLS);
 
   const library = useMemo<DrainageTextureLibrary>(() => {

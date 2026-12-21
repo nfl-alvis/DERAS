@@ -257,10 +257,11 @@ export class LocalRepository implements DerasRepository {
     return this.read((state) => {
       const windowMs = range === "7d" ? 7 * 24 * 60 * 60_000 : 24 * 60 * 60_000;
       const cutoff = Date.now() - windowMs;
+      const limit = range === "7d" ? 672 : 200;
       return clone(state.zoneHistory ?? [])
         .filter((entry) => entry.zone_id === zoneId && Date.parse(entry.recorded_at) >= cutoff)
         .sort((a, b) => a.recorded_at.localeCompare(b.recorded_at))
-        .slice(-200);
+        .slice(-limit);
     });
   }
 
@@ -308,8 +309,8 @@ export class LocalRepository implements DerasRepository {
           source: zone.is_simulated ? "simulasi" : zone.weather_source,
           recorded_at: now,
         });
-        if (state.zoneHistory.length > 1500) {
-          state.zoneHistory = state.zoneHistory.slice(-1500);
+        if (state.zoneHistory.length > 3000) {
+          state.zoneHistory = state.zoneHistory.slice(-3000);
         }
       }
       if (previousStatus === risk.status) continue;
@@ -422,7 +423,7 @@ export class LocalRepository implements DerasRepository {
       let createdProofDest: string | null = null;
       if (proofImage) {
         const ext = extensionForMime(proofImage.mime);
-        const rel = `images/${id}-proof-${Date.now()}.${ext}`;
+        const rel = `images/${id}-proof-${randomUUID()}.${ext}`;
         const dest = path.join(this.dataDirectory, rel);
         await mkdir(path.dirname(dest), { recursive: true });
         await writeFile(dest, proofImage.bytes, { flag: "wx" });

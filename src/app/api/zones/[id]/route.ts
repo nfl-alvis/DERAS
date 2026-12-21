@@ -2,6 +2,7 @@ import { z } from "zod";
 import { json, serverError } from "@/lib/api";
 import { requireOfficer } from "@/lib/auth";
 import { getRepository } from "@/lib/repository";
+import { autoDeliverAfterMutation, captureTelegramAlertBaseline } from "@/lib/telegram";
 import type { CreateZoneResponse, DeleteZoneResponse } from "@/types/deras";
 
 export const runtime = "nodejs";
@@ -33,9 +34,19 @@ export async function PATCH(
       return json({ error: parsed.error.issues[0]?.message ?? "Data pembaruan zona tidak valid." }, 400);
     }
     const repository = getRepository();
+    const alertBaseline = await captureTelegramAlertBaseline(repository);
     const zone = await repository.updateZone(id, parsed.data);
     if (!zone) return json({ error: "Zona tidak ditemukan." }, 404);
     const snapshot = await repository.snapshot();
+    await autoDeliverAfterMutation(repository, alertBaseline, async () => snapshot.alerts);
+    await repository.appendAuditLog({
+      actor_id: auth.session.sub,
+      actor_name: auth.session.name,
+      action: "zone.update",
+      target_type: "zone",
+      target_id: zone.id,
+      summary: `Memperbarui zona ${zone.name} (${Object.keys(parsed.data).join(", ")}).`,
+    });
     const response: CreateZoneResponse = {
       ok: true,
       zone,
@@ -65,6 +76,14 @@ export async function DELETE(
     const repository = getRepository();
     const deleted = await repository.deleteZone(id);
     if (!deleted) return json({ error: "Zona tidak ditemukan." }, 404);
+    await repository.appendAuditLog({
+      actor_id: auth.session.sub,
+      actor_name: auth.session.name,
+      action: "zone.delete",
+      target_type: "zone",
+      target_id: id,
+      summary: `Menghapus zona (${id.slice(0, 8)}).`,
+    });
     const response: DeleteZoneResponse = {
       ok: true,
       deletedId: id,

@@ -218,10 +218,10 @@ export class SupabaseRepository implements DerasRepository {
         .select("id,zone_id,rain_score,report_weight,risk_score,status,source,recorded_at")
         .eq("zone_id", zoneId)
         .gte("recorded_at", since)
-        .order("recorded_at", { ascending: true })
+        .order("recorded_at", { ascending: false })
         .limit(range === "7d" ? 672 : 200);
       if (error || !data) return [];
-      return data as ZoneRiskHistoryPoint[];
+      return (data as ZoneRiskHistoryPoint[]).reverse();
     } catch {
       return [];
     }
@@ -315,7 +315,7 @@ export class SupabaseRepository implements DerasRepository {
         .eq("id", id)
         .maybeSingle();
       previousProofKey = (existing as { resolution_image_url?: string | null } | null)?.resolution_image_url ?? null;
-      uploadedKey = `${id}-proof-${Date.now()}.${extensionForMime(proofImage.mime)}`;
+      uploadedKey = `${id}-proof-${randomUUID()}.${extensionForMime(proofImage.mime)}`;
       const { error: uploadError } = await this.admin.storage.from("report-photos").upload(uploadedKey, proofImage.bytes, {
         contentType: proofImage.mime,
         cacheControl: "3600",
@@ -362,14 +362,26 @@ export class SupabaseRepository implements DerasRepository {
   async moderateReport(id: string, input: ModerateReportInput): Promise<Report | null> {
     const now = new Date().toISOString();
     const cleanNote = input.note?.trim();
+    const { data: current } = await this.admin
+      .from("reports")
+      .select("issue_type,severity")
+      .eq("id", id)
+      .eq("verification_status", "review_required")
+      .maybeSingle();
+    if (!current) return null;
+    const curRow = current as { issue_type?: IssueType | null; severity?: Report["severity"] };
+    const preservedIssue =
+      input.issue_type ??
+      (curRow.issue_type && curRow.issue_type !== "tidak_valid" ? curRow.issue_type : "drainase_tersumbat");
+    const preservedSeverity = input.severity ?? curRow.severity ?? "ringan";
     const updatePayload =
       input.action === "approve"
         ? {
             verification_status: "verified",
             ai_verified: true,
             status: "aktif",
-            issue_type: input.issue_type ?? "drainase_tersumbat",
-            severity: input.severity ?? "ringan",
+            issue_type: preservedIssue,
+            severity: preservedSeverity,
             rejection_reason: null,
             ai_verified_at: now,
             updated_at: now,
@@ -549,11 +561,16 @@ export class SupabaseRepository implements DerasRepository {
         return { claimed: false, delivery: existing };
       }
       const allowedFrom = pendingTooLong ? "pending" : "failed";
-      const { data, error } = await this.admin
+      let query = this.admin
         .from("alert_deliveries")
         .update({ status: "pending", attempt_count: existing.attempt_count + 1, last_error: null, sent_at: null })
         .eq("id", existing.id)
         .eq("status", allowedFrom)
+        .eq("attempt_count", existing.attempt_count);
+      if (pendingTooLong) {
+        query = query.lt("updated_at", new Date(Date.now() - STALE_PENDING_DELIVERY_MS).toISOString());
+      }
+      const { data, error } = await query
         .select("id,alert_id,status,attempt_count")
         .maybeSingle();
       assertNoError(error);
@@ -710,7 +727,16 @@ export class SupabaseRepository implements DerasRepository {
   }
 
   async updateSettings(patch: Partial<OperationalSettings>): Promise<OperationalSettings> {
-    const current = await this.getSettings();
+    const { data: existing, error: readError } = await this.admin
+      .from("operational_settings")
+      .select("default_zone_radius_meters,waspada_threshold,siaga_threshold,weather_cache_minutes,report_rate_limit_max,public_redact_reporter")
+      .eq("id", 1)
+      .maybeSingle();
+    assertNoError(readError);
+    const current: OperationalSettings = {
+      ...DEFAULT_OPERATIONAL_SETTINGS,
+      ...((existing as Partial<OperationalSettings> | null) ?? {}),
+    };
     const next: OperationalSettings = { ...current, ...patch };
     if (next.siaga_threshold <= next.waspada_threshold) {
       throw new Error("INVALID_THRESHOLDS:Ambang SIAGA harus lebih besar dari WASPADA.");

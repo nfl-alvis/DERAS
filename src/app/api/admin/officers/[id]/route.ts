@@ -30,6 +30,17 @@ export async function PATCH(
       return json({ error: parsed.error.issues[0]?.message ?? "Data pembaruan akun tidak valid." }, 400);
     }
     const repo = getRepository();
+    if (auth.session.sub === id && (parsed.data.active === false || parsed.data.role === "petugas")) {
+      return json({ error: "Tidak dapat menonaktifkan atau menurunkan peran akun yang sedang digunakan." }, 400);
+    }
+    if (parsed.data.active === false || parsed.data.role === "petugas") {
+      const officers = await repo.listOfficers();
+      const target = officers.find((o) => o.id === id);
+      const activeAdmins = officers.filter((o) => o.active && o.role === "admin");
+      if (target?.active && target.role === "admin" && activeAdmins.length <= 1) {
+        return json({ error: "Tidak dapat menonaktifkan atau menurunkan admin aktif terakhir." }, 400);
+      }
+    }
     const updated = await repo.updateOfficer(id, parsed.data);
     if (!updated) return json({ error: "Akun petugas tidak ditemukan." }, 404);
     const changedFields = Object.keys(parsed.data).filter((k) => k !== "password");
@@ -66,6 +77,12 @@ export async function DELETE(
       return json({ error: "Tidak dapat menghapus akun yang sedang aktif digunakan." }, 400);
     }
     const repo = getRepository();
+    const officers = await repo.listOfficers();
+    const target = officers.find((o) => o.id === id);
+    const activeAdmins = officers.filter((o) => o.active && o.role === "admin");
+    if (target?.active && target.role === "admin" && activeAdmins.length <= 1) {
+      return json({ error: "Tidak dapat menghapus admin aktif terakhir." }, 400);
+    }
     const deleted = await repo.deleteOfficer(id);
     if (!deleted) return json({ error: "Akun petugas tidak ditemukan." }, 404);
     await repo.appendAuditLog({

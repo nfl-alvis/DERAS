@@ -55,7 +55,8 @@ Jalankan secara berurutan di Supabase CLI/SQL Editor:
 4. [202612210003_admin_officer_accounts.sql](supabase/migrations/202612210003_admin_officer_accounts.sql)
 5. [202612210004_wire_operational_settings.sql](supabase/migrations/202612210004_wire_operational_settings.sql)
 6. [202612210005_resolution_proof_and_trends.sql](supabase/migrations/202612210005_resolution_proof_and_trends.sql)
-7. Opsional demo: [seed.sql](supabase/seed.sql)
+7. [202612210006_security_and_triggers_hardening.sql](supabase/migrations/202612210006_security_and_triggers_hardening.sql)
+8. Opsional demo: [seed.sql](supabase/seed.sql)
 
 ## Variabel Lingkungan Penting
 

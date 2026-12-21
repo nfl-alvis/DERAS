@@ -3,8 +3,8 @@ import { expect, test } from "@playwright/test";
 import type { CreateZoneResponse, ReportResponse, SimulationResponse } from "../../src/types/deras";
 
 const LOWOKWARU = {
-  lat: -7.9534,
-  lng: 112.615,
+  lat: -7.9572,
+  lng: 112.6326,
   adm4: "35.73.05.1011",
 };
 

@@ -13,7 +13,6 @@ import { clonePbrSet, disposePbrSet, useDrainageTextures, type DrainageTextureLi
 import { getWibLightingPreset, type WibLightingPreset } from "./wib-lighting";
 
 const MATERIAL = {
-  stormMist: "#132229",
   ember: "#f2b85c",
 };
 
@@ -412,10 +411,15 @@ class EnvironmentBoundary extends Component<{ children: ReactNode }, { failed: b
   }
 }
 
-function ExposureSync({ exposure }: { exposure: number }) {
+function ExposureSync({ exposure, period }: { exposure: number; period: string }) {
+  const lastPeriodRef = useRef(period);
   useFrame((state) => {
     if (Math.abs(state.gl.toneMappingExposure - exposure) > 0.001) {
       state.gl.toneMappingExposure = exposure;
+    }
+    if (lastPeriodRef.current !== period) {
+      lastPeriodRef.current = period;
+      state.gl.shadowMap.needsUpdate = true;
     }
   });
   return null;
@@ -433,7 +437,7 @@ export function CinematicModel({ progress, reducedMotion, onFirstFrame }: SceneP
 
   return (
     <>
-      <ExposureSync exposure={lighting.exposure} />
+      <ExposureSync exposure={lighting.exposure} period={lighting.period} />
       <CinematicCamera progress={progress} reducedMotion={reducedMotion} onFirstFrame={onFirstFrame} />
       <color attach="background" args={[lighting.skyColor]} />
       <fogExp2 attach="fog" args={[lighting.fogColor, lighting.fogDensity]} />

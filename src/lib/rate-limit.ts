@@ -8,24 +8,24 @@ const DEFAULT_MAX_REQUESTS = 15;
 const DEFAULT_WINDOW_MS = 10 * 60 * 1000;
 const MAX_BUCKETS = 2000;
 
-const buckets = new Map<string, number[]>();
+const buckets = new Map<string, { timestamps: number[]; windowMs: number }>();
 
 export function clientKeyFromRequest(request: Request): string {
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp.slice(0, 64);
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
     const first = forwarded.split(",")[0]?.trim();
     if (first) return first.slice(0, 64);
   }
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp.slice(0, 64);
   return "local";
 }
 
-function pruneOldEntries(now: number, windowMs: number) {
-  for (const [key, timestamps] of buckets) {
-    const kept = timestamps.filter((ts) => now - ts < windowMs);
+function pruneOldEntries(now: number) {
+  for (const [key, entry] of buckets) {
+    const kept = entry.timestamps.filter((ts) => now - ts < entry.windowMs);
     if (kept.length === 0) buckets.delete(key);
-    else buckets.set(key, kept);
+    else entry.timestamps = kept;
   }
   if (buckets.size > MAX_BUCKETS) {
     const overflow = buckets.size - MAX_BUCKETS;
@@ -48,18 +48,19 @@ export function checkRateLimit(
   const now = options?.now ?? Date.now();
   const bucketKey = `${namespace}:${clientKey}`;
 
-  pruneOldEntries(now, windowMs);
-  const history = (buckets.get(bucketKey) ?? []).filter((ts) => now - ts < windowMs);
+  pruneOldEntries(now);
+  const existing = buckets.get(bucketKey);
+  const history = (existing?.timestamps ?? []).filter((ts) => now - ts < windowMs);
 
   if (history.length >= max) {
     const oldest = history[0] ?? now;
     const retryAfterSeconds = Math.max(1, Math.ceil((windowMs - (now - oldest)) / 1000));
-    buckets.set(bucketKey, history);
+    buckets.set(bucketKey, { timestamps: history, windowMs });
     return { allowed: false, remaining: 0, retryAfterSeconds };
   }
 
   history.push(now);
-  buckets.set(bucketKey, history);
+  buckets.set(bucketKey, { timestamps: history, windowMs });
   return { allowed: true, remaining: Math.max(0, max - history.length), retryAfterSeconds: 0 };
 }
 

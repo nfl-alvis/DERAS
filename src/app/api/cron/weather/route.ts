@@ -2,6 +2,7 @@ import { json, serverError } from "@/lib/api";
 import { isProductionStrict, safeSecretEqual } from "@/lib/auth";
 import { getRepository } from "@/lib/repository";
 import { getCachedOperationalSettings } from "@/lib/settings-cache";
+import { autoDeliverAfterMutation, captureTelegramAlertBaseline } from "@/lib/telegram";
 import { getBmkgWeather } from "@/lib/weather";
 import type { WeatherReading } from "@/types/deras";
 
@@ -48,9 +49,10 @@ export async function GET(request: Request): Promise<Response> {
 
   try {
     const repository = getRepository();
-    const [before, settings] = await Promise.all([
+    const [before, settings, alertBaseline] = await Promise.all([
       repository.snapshot(),
       getCachedOperationalSettings(repository),
+      captureTelegramAlertBaseline(repository),
     ]);
     const codes = [...new Set(before.zones.map((zone) => zone.adm4_code))];
     const readings = await Promise.all(
@@ -58,8 +60,18 @@ export async function GET(request: Request): Promise<Response> {
     );
 
     let updatedZones = 0;
+    let skippedFallback = 0;
     for (const reading of readings as WeatherReading[]) {
+      // Never overwrite valid DB rain observations with cold-start fallback rain_score=1.
+      if (reading.source === "fallback") {
+        skippedFallback += 1;
+        continue;
+      }
       updatedZones += await repository.applyWeather(reading);
+    }
+
+    if (updatedZones > 0) {
+      await autoDeliverAfterMutation(repository, alertBaseline, () => repository.listAlerts());
     }
 
     const sources = readings.reduce<Record<string, number>>((acc, item) => {
@@ -71,6 +83,7 @@ export async function GET(request: Request): Promise<Response> {
       ok: true,
       adm4Count: codes.length,
       updatedZones,
+      skippedFallback,
       sources,
       refreshed_at: new Date().toISOString(),
     });
