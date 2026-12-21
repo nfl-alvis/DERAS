@@ -2,14 +2,17 @@ import { z } from "zod";
 import { json, serverError } from "@/lib/api";
 import { requireOfficer } from "@/lib/auth";
 import { getRepository } from "@/lib/repository";
+import type { ProofImageInput } from "@/lib/repository/types";
+import { InputValidationError, validateImage } from "@/lib/validation";
 import type { UpdateReportStatusResponse } from "@/types/deras";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const idSchema = z.string().uuid();
+const statusEnum = z.enum(["aktif", "ditangani", "selesai"]);
 const bodySchema = z.object({
-  status: z.enum(["aktif", "ditangani", "selesai"]).optional(),
+  status: statusEnum.optional(),
   moderation: z.enum(["approve", "reject"]).optional(),
   issue_type: z.enum(["drainase_tersumbat", "genangan", "sungai_meluap"]).optional(),
   severity: z.enum(["ringan", "sedang", "parah"]).optional(),
@@ -31,13 +34,52 @@ export async function PATCH(
       return json({ error: "ID laporan tidak valid." }, 400);
     }
 
+    const contentType = (request.headers.get("content-type") || "").toLowerCase();
+    const repository = getRepository();
+    const actor = auth.session.name;
+
+    if (contentType.startsWith("multipart/form-data")) {
+      const formData = await request.formData();
+      const rawStatus = String(formData.get("status") ?? "").trim();
+      const statusParsed = statusEnum.safeParse(rawStatus);
+      if (!statusParsed.success) {
+        return json({ error: "Status laporan harus aktif, ditangani, atau selesai." }, 400);
+      }
+      const rawNote = formData.get("note");
+      const note = typeof rawNote === "string" ? rawNote.trim().slice(0, 240) : undefined;
+      let proofImage: ProofImageInput | undefined;
+      const file = formData.get("resolution_image");
+      if (file instanceof File && file.size > 0) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const mime = validateImage(bytes, file.type);
+        proofImage = { bytes, mime };
+      }
+
+      const report = await repository.updateReportStatus(id, statusParsed.data, note, actor, proofImage);
+      if (!report) {
+        return json({ error: "Laporan terverifikasi tidak ditemukan." }, 404);
+      }
+      const snapshot = await repository.snapshot();
+      const labels = {
+        aktif: "aktif kembali",
+        ditangani: "sedang ditangani",
+        selesai: "selesai ditangani",
+      } as const;
+      const response: UpdateReportStatusResponse = {
+        ok: true,
+        report,
+        snapshot,
+        message: proofImage
+          ? `Status diperbarui menjadi ${labels[statusParsed.data]} dengan foto bukti penanganan.`
+          : `Status laporan diperbarui menjadi ${labels[statusParsed.data]}. Skor risiko zona ikut dihitung ulang.`,
+      };
+      return json(response);
+    }
+
     const parsed = bodySchema.safeParse(await request.json());
     if (!parsed.success) {
       return json({ error: parsed.error.issues[0]?.message ?? "Payload pembaruan laporan tidak valid." }, 400);
     }
-
-    const repository = getRepository();
-    const actor = auth.session.name;
 
     if (parsed.data.moderation) {
       const report = await repository.moderateReport(id, {
@@ -83,6 +125,7 @@ export async function PATCH(
     };
     return json(response);
   } catch (error) {
+    if (error instanceof InputValidationError) return json({ error: error.message, field: error.field }, 400);
     if (error instanceof SyntaxError) return json({ error: "Body JSON tidak valid." }, 400);
     return serverError(error);
   }

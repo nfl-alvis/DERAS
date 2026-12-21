@@ -33,8 +33,8 @@ Tanpa kredensial, server memakai repository JSON lokal di `.data/` dengan enam z
   - `GET /api/alerts`: mengembalikan daftar alert zona terbaru.
   - `GET/POST /api/reports`: validasi MIME signature, rate limit (`REPORT_RATE_LIMIT_MAX`), dan deteksi duplikat (`409` untuk jenis masalah sama dalam radius 30 m / 10 menit). `POST /api/reports/verify` tetap tersedia sebagai alias dengan header `Deprecation: true`.
   - `GET /api/reports/review`: antrean laporan `review_required` khusus petugas.
-  - `PATCH/DELETE /api/reports/[id]`: ubah status (`aktif` / `ditangani` / `selesai`), moderasi (`approve` / `reject`), catatan dan jejak audit `status_history`, atau hapus laporan.
-  - `GET/POST /api/zones` & `PATCH/DELETE /api/zones/[id]`: CRUD zona pemantauan dengan `radius_meters` dinamis (dihitung konsisten di backend lokal, SQL PostGIS, dan peta Leaflet).
+  - `PATCH/DELETE /api/reports/[id]`: ubah status (`aktif` / `ditangani` / `selesai`), unggah foto bukti sesudah ditangani (`multipart/form-data` opsional `resolution_image`), moderasi (`approve` / `reject`), catatan dan jejak audit `status_history`, atau hapus laporan.
+  - `GET/POST /api/zones`, `PATCH/DELETE /api/zones/[id]`, & `GET /api/zones/[id]/history?range=24h|7d`: CRUD zona pemantauan dengan `radius_meters` dinamis dan grafik tren risiko/hujan 24 jam serta 7 hari.
   - `GET /api/weather/bmkg` & `POST /api/weather/refresh`: prakiraan BMKG dengan `BMKG_CACHE_MINUTES`, rate limit, dan proteksi petugas pada refresh.
   - `GET /api/cron/weather`: sinkronisasi terjadwal cuaca BMKG seluruh zona (wajib `Authorization: Bearer <CRON_SECRET>`, atau `x-admin-key` / `x-officer-key`; *fail-closed* `503`/`401` di produksi). `vercel.json` mem-pin region `sin1` dan jadwal harian `0 0 * * *` agar kompatibel dengan Vercel Hobby; untuk refresh tiap 15 sampai 30 menit gunakan Vercel Pro atau penjadwal eksternal seperti `cron-job.org`.
   - `POST /api/alerts/[id]/deliveries/telegram`: retry Telegram idempoten dengan pemulihan lock `pending` basi (>2 menit), rate limit, dan proteksi petugas.
@@ -52,7 +52,8 @@ Jalankan secara berurutan di Supabase CLI/SQL Editor:
 3. [202612210002_rls_audit_and_zone_radius.sql](supabase/migrations/202612210002_rls_audit_and_zone_radius.sql)
 4. [202612210003_admin_officer_accounts.sql](supabase/migrations/202612210003_admin_officer_accounts.sql)
 5. [202612210004_wire_operational_settings.sql](supabase/migrations/202612210004_wire_operational_settings.sql)
-6. Opsional demo: [seed.sql](supabase/seed.sql)
+6. [202612210005_resolution_proof_and_trends.sql](supabase/migrations/202612210005_resolution_proof_and_trends.sql)
+7. Opsional demo: [seed.sql](supabase/seed.sql)
 
 ## Variabel Lingkungan Penting
 

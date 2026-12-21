@@ -14,10 +14,11 @@ import type {
   Report,
   UpdateZoneRequest,
   WeatherReading,
+  ZoneRiskHistoryPoint,
   ZoneSnapshot,
 } from "@/types/deras";
 import { createDemoState, DEFAULT_OPERATIONAL_SETTINGS, type LocalState, type StoredOfficerAccount } from "@/lib/demo-data";
-import { createLocalMediaUrl, verifyLocalMediaSignature } from "@/lib/local-media";
+import { createLocalMediaUrl, verifyLocalMediaSignature, type LocalMediaKind } from "@/lib/local-media";
 import { hashPassword, verifyPassword } from "@/lib/passwords";
 import { calculateZoneRisk, distanceMeters, effectiveZoneRadius, nearestZone } from "@/lib/risk";
 import { extensionForMime } from "@/lib/validation";
@@ -28,6 +29,7 @@ import type {
   DeliveryRecord,
   DerasRepository,
   ModerateReportInput,
+  ProofImageInput,
   SimulationResult,
   UpdateOfficerInput,
 } from "@/lib/repository/types";
@@ -196,8 +198,11 @@ export class LocalRepository implements DerasRepository {
     return reports.map((report) => ({
       ...clone(report),
       image_url: report.image_url.startsWith("local:images/")
-        ? createLocalMediaUrl(report.id, state.mediaSecret)
+        ? createLocalMediaUrl(report.id, state.mediaSecret, Date.now(), "report")
         : report.image_url,
+      resolution_image_url: report.resolution_image_url?.startsWith("local:images/")
+        ? createLocalMediaUrl(report.id, state.mediaSecret, Date.now(), "proof")
+        : report.resolution_image_url ?? null,
     }));
   }
 
@@ -248,6 +253,17 @@ export class LocalRepository implements DerasRepository {
     });
   }
 
+  async listZoneHistory(zoneId: string, range: "24h" | "7d"): Promise<ZoneRiskHistoryPoint[]> {
+    return this.read((state) => {
+      const windowMs = range === "7d" ? 7 * 24 * 60 * 60_000 : 24 * 60 * 60_000;
+      const cutoff = Date.now() - windowMs;
+      return clone(state.zoneHistory ?? [])
+        .filter((entry) => entry.zone_id === zoneId && Date.parse(entry.recorded_at) >= cutoff)
+        .sort((a, b) => a.recorded_at.localeCompare(b.recorded_at))
+        .slice(-200);
+    });
+  }
+
   private affectedZoneIdsForPoint(state: LocalState, point: { lat: number; lng: number }): string[] {
     return state.zones
       .filter((zone) => distanceMeters(zone, point) <= effectiveZoneRadius(zone))
@@ -273,6 +289,29 @@ export class LocalRepository implements DerasRepository {
       zone.risk_score = risk.risk_score;
       zone.status = risk.status;
       zone.updated_at = now;
+      if (!Array.isArray(state.zoneHistory)) state.zoneHistory = [];
+      const lastPoint = [...state.zoneHistory].reverse().find((entry) => entry.zone_id === zone.id);
+      const changed =
+        !lastPoint ||
+        lastPoint.risk_score !== risk.risk_score ||
+        lastPoint.rain_score !== risk.rain_score ||
+        lastPoint.status !== risk.status;
+      const elapsed = lastPoint ? Date.parse(now) - Date.parse(lastPoint.recorded_at) : Infinity;
+      if (changed || elapsed >= 14 * 60_000) {
+        state.zoneHistory.push({
+          id: randomUUID(),
+          zone_id: zone.id,
+          rain_score: risk.rain_score,
+          report_weight: risk.report_weight,
+          risk_score: risk.risk_score,
+          status: risk.status,
+          source: zone.is_simulated ? "simulasi" : zone.weather_source,
+          recorded_at: now,
+        });
+        if (state.zoneHistory.length > 1500) {
+          state.zoneHistory = state.zoneHistory.slice(-1500);
+        }
+      }
       if (previousStatus === risk.status) continue;
       state.statusTransitions += 1;
       if (risk.status === "siaga") {
@@ -373,20 +412,45 @@ export class LocalRepository implements DerasRepository {
     status: ManagedReportStatus,
     note?: string,
     actor = "petugas-lokal",
+    proofImage?: ProofImageInput,
   ): Promise<Report | null> {
-    return this.transaction((state) => {
+    return this.transaction(async (state) => {
       const report = state.reports.find((candidate) => candidate.id === id);
       if (!report || report.verification_status !== "verified") return null;
       const now = new Date().toISOString();
-      report.status = status;
-      report.resolved_at = status === "selesai" ? now : null;
-      report.updated_at = now;
-      const cleanNote = note?.trim();
-      report.status_history = [
-        ...(report.status_history ?? []),
-        { status, at: now, actor, ...(cleanNote ? { note: cleanNote } : {}) },
-      ].slice(-20);
-      this.recalculate(state, this.affectedZoneIdsForPoint(state, report));
+      const previousProof = report.resolution_image_url;
+      let createdProofDest: string | null = null;
+      if (proofImage) {
+        const ext = extensionForMime(proofImage.mime);
+        const rel = `images/${id}-proof-${Date.now()}.${ext}`;
+        const dest = path.join(this.dataDirectory, rel);
+        await mkdir(path.dirname(dest), { recursive: true });
+        await writeFile(dest, proofImage.bytes, { flag: "wx" });
+        createdProofDest = dest;
+        report.resolution_image_url = `local:${rel}`;
+      }
+      try {
+        report.status = status;
+        report.resolved_at = status === "selesai" ? now : null;
+        report.updated_at = now;
+        const cleanNote = note?.trim();
+        if (cleanNote) report.resolution_note = cleanNote;
+        report.status_history = [
+          ...(report.status_history ?? []),
+          { status, at: now, actor, ...(cleanNote ? { note: cleanNote } : {}) },
+        ].slice(-20);
+        this.recalculate(state, this.affectedZoneIdsForPoint(state, report));
+      } catch (error) {
+        if (createdProofDest) await rm(createdProofDest, { force: true });
+        report.resolution_image_url = previousProof;
+        throw error;
+      }
+      if (proofImage && previousProof?.startsWith("local:images/")) {
+        const oldResolved = path.resolve(this.dataDirectory, previousProof.slice("local:".length));
+        if (oldResolved.startsWith(path.resolve(this.dataDirectory) + path.sep)) {
+          await rm(oldResolved, { force: true });
+        }
+      }
       return this.withSignedUrls(state, [report])[0];
     });
   }
@@ -436,6 +500,13 @@ export class LocalRepository implements DerasRepository {
         const resolved = path.resolve(this.dataDirectory, relative);
         if (resolved.startsWith(path.resolve(this.dataDirectory) + path.sep)) {
           await rm(resolved, { force: true });
+        }
+      }
+      if (removed.resolution_image_url?.startsWith("local:images/")) {
+        const relProof = removed.resolution_image_url.slice("local:".length);
+        const resolvedProof = path.resolve(this.dataDirectory, relProof);
+        if (resolvedProof.startsWith(path.resolve(this.dataDirectory) + path.sep)) {
+          await rm(resolvedProof, { force: true });
         }
       }
       this.recalculate(state, this.affectedZoneIdsForPoint(state, removed));
@@ -514,6 +585,9 @@ export class LocalRepository implements DerasRepository {
         }
       }
       state.alerts = state.alerts.filter((alert) => alert.zone_id !== id);
+      if (Array.isArray(state.zoneHistory)) {
+        state.zoneHistory = state.zoneHistory.filter((entry) => entry.zone_id !== id);
+      }
       return true;
     });
   }
@@ -611,12 +685,18 @@ export class LocalRepository implements DerasRepository {
     });
   }
 
-  async getMedia(id: string, expires: string | null, providedSignature: string | null): Promise<{ bytes: Buffer; mime: string } | null> {
+  async getMedia(
+    id: string,
+    expires: string | null,
+    providedSignature: string | null,
+    kind: LocalMediaKind = "report",
+  ): Promise<{ bytes: Buffer; mime: string } | null> {
     return this.read(async (state) => {
-      if (!verifyLocalMediaSignature(id, expires, providedSignature, state.mediaSecret)) return null;
+      if (!verifyLocalMediaSignature(id, expires, providedSignature, state.mediaSecret, Date.now(), kind)) return null;
       const report = state.reports.find((candidate) => candidate.id === id);
-      if (!report || !report.image_url.startsWith("local:images/")) return null;
-      const relative = report.image_url.slice("local:".length);
+      const targetUrl = kind === "proof" ? report?.resolution_image_url : report?.image_url;
+      if (!targetUrl || !targetUrl.startsWith("local:images/")) return null;
+      const relative = targetUrl.slice("local:".length);
       const resolved = path.resolve(this.dataDirectory, relative);
       if (!resolved.startsWith(path.resolve(this.dataDirectory) + path.sep)) return null;
       try {

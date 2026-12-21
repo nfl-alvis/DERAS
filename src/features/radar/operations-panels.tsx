@@ -5,6 +5,7 @@ import { ArrowRight, CheckCircle2, ChevronRight, CloudLightning, CloudRain, Drop
 import { RISK_COLORS, type Alert, type DashboardSnapshot, type Report, type RiskThresholds, type ZoneSnapshot } from "@/types/deras";
 import { DEFAULT_RISK_THRESHOLDS, reportRiskWeight } from "@/lib/risk";
 import { formatTime, issueLabel, readApiError, relativeTime, sourceLabel } from "./formatters";
+import { ZoneTrendChart } from "./zone-trend-chart";
 import styles from "./radar.module.css";
 
 const severityWeight = { parah: 3, sedang: 2, ringan: 1 } as const;
@@ -111,6 +112,11 @@ export function CurrentZoneRail({ zone, zones, reports, alerts = [], selectedZon
             <span>Garis: SIAGA {siagaThreshold}</span>
           </div>
         </div>
+        <ZoneTrendChart
+          zoneId={zone.id}
+          siagaThreshold={siagaThreshold}
+          refreshToken={`${zone.risk_score}-${zone.weather_observed_at ?? ""}`}
+        />
         {zoneAlerts.length > 0 && (
           <div className={styles.zoneAlertMini}>
             <h3>Riwayat transisi zona</h3>

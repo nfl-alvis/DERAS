@@ -51,6 +51,8 @@ export interface Report {
   status: ReportStatus;
   is_demo: boolean;
   resolved_at?: string | null;
+  resolution_image_url?: string | null;
+  resolution_note?: string | null;
   status_history?: ReportStatusEntry[];
   created_at: string;
   updated_at?: string;
@@ -78,6 +80,17 @@ export interface Alert {
 export interface RiskThresholds {
   waspada: number;
   siaga: number;
+}
+
+export interface ZoneRiskHistoryPoint {
+  id: string;
+  zone_id: string;
+  rain_score: number;
+  report_weight: number;
+  risk_score: number;
+  status: RiskStatus;
+  source: string;
+  recorded_at: string;
 }
 
 export interface DashboardSnapshot {

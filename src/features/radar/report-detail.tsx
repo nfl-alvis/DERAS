@@ -2,8 +2,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Bot, CheckCircle2, Clock3, LoaderCircle, MapPin, ShieldCheck, Sparkles, Trash2, UserRound, Wrench, X } from "lucide-react";
+import { Bot, CheckCircle2, Clock3, ImagePlus, LoaderCircle, MapPin, ShieldCheck, Sparkles, Trash2, UserRound, Wrench, X } from "lucide-react";
 import type { DashboardSnapshot, IssueType, ManagedReportStatus, ModerationAction, Report, Severity, UpdateReportStatusResponse, ZoneSnapshot } from "@/types/deras";
+import { compressReportImage } from "@/features/lapor/image-compress";
 import { formatDateTime, issueLabel, readApiError, sourceLabel } from "./formatters";
 import styles from "./radar.module.css";
 
@@ -27,6 +28,10 @@ export default function ReportDetail({ report, zone, onClose, onAuthRequired, on
   const closeRef = useRef<HTMLButtonElement>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [proofCompressing, setProofCompressing] = useState(false);
+  const [activeMedia, setActiveMedia] = useState<"before" | "after">("before");
+  const proofInputRef = useRef<HTMLInputElement>(null);
   const [modIssue, setModIssue] = useState<Exclude<IssueType, "tidak_valid">>(
     report.issue_type === "tidak_valid" ? "drainase_tersumbat" : report.issue_type,
   );
@@ -65,16 +70,50 @@ export default function ReportDetail({ report, zone, onClose, onAuthRequired, on
     };
   }, [onClose]);
 
+  const handleProofPick = async (file: File | undefined) => {
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setFeedback({ kind: "error", text: "Foto bukti harus JPEG, PNG, atau WebP." });
+      return;
+    }
+    setProofCompressing(true);
+    setFeedback(null);
+    try {
+      const processed = await compressReportImage(file);
+      if (processed.file.size > 5 * 1024 * 1024) {
+        setFeedback({ kind: "error", text: "Ukuran foto bukti melebihi 5 MB." });
+        return;
+      }
+      setProofFile(processed.file);
+    } finally {
+      setProofCompressing(false);
+    }
+  };
+
   const handleStatusChange = async (nextStatus: ManagedReportStatus) => {
-    if (busyAction || report.status === nextStatus || !report.ai_verified || report.verification_status !== "verified") return;
+    if (busyAction || proofCompressing || !report.ai_verified || report.verification_status !== "verified") return;
+    if (report.status === nextStatus && !proofFile) return;
     setBusyAction(nextStatus);
     setFeedback(null);
     try {
-      const response = await fetch(`/api/reports/${report.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ status: nextStatus, ...(note.trim() ? { note: note.trim() } : {}) }),
-      });
+      let response: Response;
+      if (proofFile) {
+        const formData = new FormData();
+        formData.append("status", nextStatus);
+        if (note.trim()) formData.append("note", note.trim());
+        formData.append("resolution_image", proofFile, proofFile.name || "bukti-penanganan.jpg");
+        response = await fetch(`/api/reports/${report.id}`, {
+          method: "PATCH",
+          headers: { Accept: "application/json" },
+          body: formData,
+        });
+      } else {
+        response = await fetch(`/api/reports/${report.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ status: nextStatus, ...(note.trim() ? { note: note.trim() } : {}) }),
+        });
+      }
       if (response.status === 401) {
         onAuthRequired?.();
         throw new Error(await readApiError(response));
@@ -85,6 +124,9 @@ export default function ReportDetail({ report, zone, onClose, onAuthRequired, on
         throw new Error(body.message || "Status laporan gagal diperbarui.");
       }
       setNote("");
+      setProofFile(null);
+      if (proofInputRef.current) proofInputRef.current.value = "";
+      if (body.report.resolution_image_url) setActiveMedia("after");
       setFeedback({ kind: "ok", text: body.message });
       onStatusUpdated?.(body.report, body.snapshot);
     } catch (reason) {
@@ -155,7 +197,40 @@ export default function ReportDetail({ report, zone, onClose, onAuthRequired, on
         </header>
         <div className={styles.dialogLayout}>
           <div className={styles.dialogMedia}>
-            <img src={report.image_url} alt={`Dokumentasi ${issueLabel(report.issue_type).toLowerCase()} dari ${report.reporter_name}`} className={styles.dialogImage} />
+            {report.resolution_image_url && (
+              <div className={styles.mediaTabs} role="tablist" aria-label="Perbandingan foto sebelum dan sesudah">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeMedia === "before"}
+                  className={activeMedia === "before" ? styles.mediaTabActive : styles.mediaTab}
+                  onClick={() => setActiveMedia("before")}
+                >
+                  Sebelum
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeMedia === "after"}
+                  className={activeMedia === "after" ? styles.mediaTabActive : styles.mediaTab}
+                  onClick={() => setActiveMedia("after")}
+                >
+                  Sesudah ditangani
+                </button>
+              </div>
+            )}
+            <img
+              src={activeMedia === "after" && report.resolution_image_url ? report.resolution_image_url : report.image_url}
+              alt={
+                activeMedia === "after" && report.resolution_image_url
+                  ? `Bukti sesudah penanganan ${issueLabel(report.issue_type).toLowerCase()}`
+                  : `Dokumentasi ${issueLabel(report.issue_type).toLowerCase()} dari ${report.reporter_name}`
+              }
+              className={styles.dialogImage}
+            />
+            {report.resolution_image_url && report.resolution_note && activeMedia === "after" && (
+              <p className={styles.resolutionCaption}>Catatan petugas: {report.resolution_note}</p>
+            )}
             <div className={styles.dialogMediaMeta}>
               <span><ShieldCheck size={18} aria-hidden="true" />{isReview ? "Menunggu tinjauan petugas" : isGemini ? "Terverifikasi AI" : "Lolos penapisan lokal"}</span>
               <p>Tingkat keparahan: <strong>{report.severity ?? "belum dinilai"}</strong></p>
@@ -219,21 +294,53 @@ export default function ReportDetail({ report, zone, onClose, onAuthRequired, on
                     disabled={busyAction !== null}
                   />
                 </label>
+                <div className={styles.proofPicker}>
+                  <input
+                    ref={proofInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                    className="sr-only"
+                    onChange={(e) => void handleProofPick(e.target.files?.[0])}
+                  />
+                  <button
+                    type="button"
+                    className={styles.proofBtn}
+                    disabled={busyAction !== null || proofCompressing}
+                    onClick={() => proofInputRef.current?.click()}
+                  >
+                    {proofCompressing ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : <ImagePlus size={14} aria-hidden="true" />}
+                    <span>{proofFile ? proofFile.name : "Lampirkan foto bukti sesudah (opsional)"}</span>
+                  </button>
+                  {proofFile && (
+                    <button
+                      type="button"
+                      className={styles.proofClearBtn}
+                      aria-label="Hapus lampiran foto bukti"
+                      onClick={() => {
+                        setProofFile(null);
+                        if (proofInputRef.current) proofInputRef.current.value = "";
+                      }}
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
                 <div className={styles.statusButtons} role="group" aria-label="Ubah status penanganan laporan">
                   {STATUS_OPTIONS.map((option) => {
                     const active = report.status === option.value;
                     const loading = busyAction === option.value;
+                    const disabled = busyAction !== null || proofCompressing || (active && !proofFile);
                     return (
                       <button
                         key={option.value}
                         type="button"
                         aria-pressed={active}
-                        disabled={busyAction !== null || active}
+                        disabled={disabled}
                         className={active ? styles.statusButtonActive : styles.statusButton}
                         onClick={() => void handleStatusChange(option.value)}
                       >
                         {loading && <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />}
-                        <span>{option.label}</span>
+                        <span>{active && proofFile ? `Simpan bukti (${option.label})` : option.label}</span>
                         <small>{option.hint}</small>
                       </button>
                     );

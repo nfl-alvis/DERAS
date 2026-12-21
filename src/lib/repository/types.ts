@@ -14,6 +14,7 @@ import type {
   Severity,
   UpdateZoneRequest,
   WeatherReading,
+  ZoneRiskHistoryPoint,
   ZoneSnapshot,
 } from "@/types/deras";
 import type { SupportedImageMime } from "@/lib/validation";
@@ -76,12 +77,18 @@ export interface AppendAuditInput {
   summary: string;
 }
 
+export interface ProofImageInput {
+  bytes: Uint8Array;
+  mime: SupportedImageMime;
+}
+
 export interface DerasRepository {
   readonly mode: "local" | "supabase";
   snapshot(): Promise<DashboardSnapshot>;
   listReports(): Promise<Report[]>;
   listReviewReports(): Promise<Report[]>;
   listAlerts(): Promise<Alert[]>;
+  listZoneHistory(zoneId: string, range: "24h" | "7d"): Promise<ZoneRiskHistoryPoint[]>;
   createReport(input: CreateReportInput): Promise<Report>;
   findNearbyDuplicate(
     lat: number,
@@ -95,6 +102,7 @@ export interface DerasRepository {
     status: ManagedReportStatus,
     note?: string,
     actor?: string,
+    proofImage?: ProofImageInput,
   ): Promise<Report | null>;
   moderateReport(id: string, input: ModerateReportInput): Promise<Report | null>;
   deleteReport(id: string): Promise<boolean>;

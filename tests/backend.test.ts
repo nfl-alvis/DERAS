@@ -24,6 +24,7 @@ import { GET as getHealthRoute } from "../src/app/api/health/route";
 import { GET as getCronWeatherRoute } from "../src/app/api/cron/weather/route";
 import { GET as getSnapshotRoute } from "../src/app/api/snapshot/route";
 import { POST as retryTelegramRoute } from "../src/app/api/alerts/[id]/deliveries/telegram/route";
+import { GET as getZoneHistoryRoute } from "../src/app/api/zones/[id]/history/route";
 import { invalidateOperationalSettingsCache } from "../src/lib/settings-cache";
 import { resetRepositoryForTest } from "../src/lib/repository";
 import { requireOfficerKey } from "../src/lib/api";
@@ -1014,4 +1015,86 @@ test("POST /api/alerts/[id]/deliveries/telegram rejects non-UUID id with 400", a
     { params: Promise.resolve({ id: "not-a-uuid" }) },
   );
   assert.equal(res.status, 400);
+});
+
+test("resolution proof photo: signed kind=proof URL isolation, retrieval, and cleanup on delete", async (t) => {
+  const dir = await temporaryDirectory(t);
+  const repo = new LocalRepository(dir);
+  const created = await repo.createReport(createInput(-7.96, 112.62));
+  const proofBytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 8, 7]);
+
+  const updated = await repo.updateReportStatus(
+    created.id,
+    "selesai",
+    "Sudah dibersihkan tuntas",
+    "Petugas Uji",
+    { bytes: proofBytes, mime: "image/png" },
+  );
+  assert.ok(updated?.resolution_image_url);
+  assert.equal(updated.resolution_note, "Sudah dibersihkan tuntas");
+
+  const proofUrl = new URL(updated.resolution_image_url, "http://localhost");
+  assert.equal(proofUrl.searchParams.get("kind"), "proof");
+  const expires = proofUrl.searchParams.get("expires");
+  const sig = proofUrl.searchParams.get("signature");
+
+  // Signature for proof must NOT work as report kind and vice versa.
+  const wrongKind = await repo.getMedia(created.id, expires, sig, "report");
+  assert.equal(wrongKind, null);
+  const rightKind = await repo.getMedia(created.id, expires, sig, "proof");
+  assert.ok(rightKind);
+  assert.equal(rightKind.mime, "image/png");
+  assert.deepEqual(Array.from(rightKind.bytes), Array.from(proofBytes));
+
+  assert.equal(await repo.deleteReport(created.id), true);
+  assert.equal(await repo.getMedia(created.id, expires, sig, "proof"), null);
+});
+
+test("zone risk history: seeds 24h points, logs updates, validates UUID, and cleans on deleteZone", async (t) => {
+  const dir = await temporaryDirectory(t);
+  const prevDir = process.env.DERAS_DATA_DIR;
+  process.env.DERAS_DATA_DIR = dir;
+  resetRepositoryForTest();
+  t.after(() => {
+    resetRepositoryForTest();
+    if (prevDir === undefined) delete process.env.DERAS_DATA_DIR;
+    else process.env.DERAS_DATA_DIR = prevDir;
+  });
+
+  const badRes = await getZoneHistoryRoute(
+    new Request("http://localhost/api/zones/bad-id/history"),
+    { params: Promise.resolve({ id: "bad-id" }) },
+  );
+  assert.equal(badRes.status, 400);
+
+  const repo = new LocalRepository(dir);
+  const before = await repo.snapshot();
+  const dinoyo = before.zones.find((z) => z.name === "Dinoyo");
+  assert.ok(dinoyo);
+  const initialPoints = await repo.listZoneHistory(dinoyo.id, "24h");
+  assert.ok(initialPoints.length >= 2);
+
+  await repo.applyWeather({
+    adm4: dinoyo.adm4_code,
+    condition: "Hujan Petir",
+    rain_score: 5,
+    observed_at: new Date().toISOString(),
+    expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+    source: "bmkg",
+    forecast_hours: 3,
+  });
+
+  const okRes = await getZoneHistoryRoute(
+    new Request(`http://localhost/api/zones/${dinoyo.id}/history?range=7d`),
+    { params: Promise.resolve({ id: dinoyo.id }) },
+  );
+  assert.equal(okRes.status, 200);
+  const body = (await okRes.json()) as { ok: boolean; range: string; points: Array<{ rain_score: number }> };
+  assert.equal(body.ok, true);
+  assert.equal(body.range, "7d");
+  assert.ok(body.points.length > initialPoints.length);
+  assert.equal(body.points[body.points.length - 1].rain_score, 5);
+
+  await repo.deleteZone(dinoyo.id);
+  assert.equal((await repo.listZoneHistory(dinoyo.id, "7d")).length, 0);
 });

@@ -16,6 +16,7 @@ import type {
   UpdateZoneRequest,
   VerificationMode,
   WeatherReading,
+  ZoneRiskHistoryPoint,
   ZoneSnapshot,
 } from "@/types/deras";
 import { DEFAULT_OPERATIONAL_SETTINGS } from "@/lib/demo-data";
@@ -28,6 +29,7 @@ import type {
   DeliveryRecord,
   DerasRepository,
   ModerateReportInput,
+  ProofImageInput,
   SimulationResult,
   UpdateOfficerInput,
 } from "@/lib/repository/types";
@@ -68,7 +70,7 @@ function assertNoError(error: { message: string } | null): void {
 }
 
 function reportColumns(): string {
-  return "id,zone_id,reporter_name,lat,lng,image_url,description,verification_status,ai_verified,issue_type,severity,ai_confidence,ai_summary,recommended_action,rejection_reason,ai_model,ai_raw_response,status,is_demo,resolved_at,created_at,updated_at";
+  return "id,zone_id,reporter_name,lat,lng,image_url,description,verification_status,ai_verified,issue_type,severity,ai_confidence,ai_summary,recommended_action,rejection_reason,ai_model,ai_raw_response,status,is_demo,resolved_at,resolution_image_url,resolution_note,created_at,updated_at";
 }
 
 type RawReportRow = Report & { ai_raw_response?: { verification_mode?: unknown } | null };
@@ -123,10 +125,18 @@ async function signAndNormalizeReports(admin: SupabaseClient, rows: RawReportRow
   const historyMap = await fetchStatusHistory(admin, rows.map((row) => row.id));
   return Promise.all(rows.map(async (row) => {
     const normalized = normalizeSupabaseReportRow(row, historyMap.get(row.id));
-    if (normalized.image_url.startsWith("/") || /^https?:\/\//.test(normalized.image_url)) return normalized;
-    const { data, error } = await admin.storage.from("report-photos").createSignedUrl(normalized.image_url, 3600);
-    if (error || !data?.signedUrl) throw new Error(`Supabase Storage: ${error?.message || "signed URL tidak tersedia"}`);
-    return { ...normalized, image_url: data.signedUrl };
+    let imageUrl = normalized.image_url;
+    if (!imageUrl.startsWith("/") && !/^https?:\/\//.test(imageUrl)) {
+      const { data, error } = await admin.storage.from("report-photos").createSignedUrl(imageUrl, 3600);
+      if (error || !data?.signedUrl) throw new Error(`Supabase Storage: ${error?.message || "signed URL tidak tersedia"}`);
+      imageUrl = data.signedUrl;
+    }
+    let proofUrl = normalized.resolution_image_url ?? null;
+    if (proofUrl && !proofUrl.startsWith("/") && !/^https?:\/\//.test(proofUrl)) {
+      const { data } = await admin.storage.from("report-photos").createSignedUrl(proofUrl, 3600);
+      proofUrl = data?.signedUrl ?? null;
+    }
+    return { ...normalized, image_url: imageUrl, resolution_image_url: proofUrl };
   }));
 }
 
@@ -197,6 +207,24 @@ export class SupabaseRepository implements DerasRepository {
       delete rest.zones;
       return { ...rest, zone_name: zoneName };
     });
+  }
+
+  async listZoneHistory(zoneId: string, range: "24h" | "7d"): Promise<ZoneRiskHistoryPoint[]> {
+    const windowMs = range === "7d" ? 7 * 24 * 60 * 60_000 : 24 * 60 * 60_000;
+    const since = new Date(Date.now() - windowMs).toISOString();
+    try {
+      const { data, error } = await this.admin
+        .from("zone_risk_history")
+        .select("id,zone_id,rain_score,report_weight,risk_score,status,source,recorded_at")
+        .eq("zone_id", zoneId)
+        .gte("recorded_at", since)
+        .order("recorded_at", { ascending: true })
+        .limit(range === "7d" ? 672 : 200);
+      if (error || !data) return [];
+      return data as ZoneRiskHistoryPoint[];
+    } catch {
+      return [];
+    }
   }
 
   async createReport(input: CreateReportInput): Promise<Report> {
@@ -273,26 +301,59 @@ export class SupabaseRepository implements DerasRepository {
     status: ManagedReportStatus,
     note?: string,
     actor = "petugas",
+    proofImage?: ProofImageInput,
   ): Promise<Report | null> {
     const now = new Date().toISOString();
+    const cleanNote = note?.trim();
+    let uploadedKey: string | null = null;
+    let previousProofKey: string | null = null;
+
+    if (proofImage) {
+      const { data: existing } = await this.admin
+        .from("reports")
+        .select("resolution_image_url")
+        .eq("id", id)
+        .maybeSingle();
+      previousProofKey = (existing as { resolution_image_url?: string | null } | null)?.resolution_image_url ?? null;
+      uploadedKey = `${id}-proof-${Date.now()}.${extensionForMime(proofImage.mime)}`;
+      const { error: uploadError } = await this.admin.storage.from("report-photos").upload(uploadedKey, proofImage.bytes, {
+        contentType: proofImage.mime,
+        cacheControl: "3600",
+        upsert: false,
+      });
+      if (uploadError) throw new Error(`Supabase Storage: ${uploadError.message}`);
+    }
+
+    const patch: Record<string, unknown> = {
+      status,
+      resolved_at: status === "selesai" ? now : null,
+      updated_at: now,
+      ...(cleanNote ? { resolution_note: cleanNote } : {}),
+      ...(uploadedKey ? { resolution_image_url: uploadedKey } : {}),
+    };
+
     const { data, error } = await this.admin
       .from("reports")
-      .update({
-        status,
-        resolved_at: status === "selesai" ? now : null,
-        updated_at: now,
-      })
+      .update(patch)
       .eq("id", id)
       .eq("verification_status", "verified")
       .select(reportColumns())
       .maybeSingle();
-    assertNoError(error);
-    if (!data) return null;
+    if (error || !data) {
+      if (uploadedKey) {
+        await this.admin.storage.from("report-photos").remove([uploadedKey]).then(() => undefined, () => undefined);
+      }
+      assertNoError(error);
+      return null;
+    }
+    if (uploadedKey && previousProofKey && !previousProofKey.startsWith("/") && !/^https?:\/\//.test(previousProofKey)) {
+      await this.admin.storage.from("report-photos").remove([previousProofKey]).then(() => undefined, () => undefined);
+    }
     await this.admin.from("report_status_history").insert({
       report_id: id,
       new_status: status,
       actor,
-      note: note?.trim() || null,
+      note: cleanNote || null,
     }).then(() => undefined, () => undefined);
     const [signed] = await signAndNormalizeReports(this.admin, [data as unknown as RawReportRow]);
     return signed;
@@ -343,16 +404,19 @@ export class SupabaseRepository implements DerasRepository {
   async deleteReport(id: string): Promise<boolean> {
     const { data: existing, error: fetchError } = await this.admin
       .from("reports")
-      .select("id,image_url")
+      .select("id,image_url,resolution_image_url")
       .eq("id", id)
       .maybeSingle();
     assertNoError(fetchError);
     if (!existing) return false;
     const { error } = await this.admin.from("reports").delete().eq("id", id);
     assertNoError(error);
-    const key = (existing as { image_url: string }).image_url;
-    if (key && !key.startsWith("/") && !/^https?:\/\//.test(key)) {
-      await this.admin.storage.from("report-photos").remove([key]).then(() => undefined, () => undefined);
+    const row = existing as { image_url: string; resolution_image_url?: string | null };
+    const toRemove = [row.image_url, row.resolution_image_url].filter(
+      (k): k is string => Boolean(k && !k.startsWith("/") && !/^https?:\/\//.test(k)),
+    );
+    if (toRemove.length > 0) {
+      await this.admin.storage.from("report-photos").remove(toRemove).then(() => undefined, () => undefined);
     }
     return true;
   }

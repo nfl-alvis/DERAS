@@ -4,6 +4,7 @@ import type {
   OfficerAccount,
   OperationalSettings,
   Report,
+  ZoneRiskHistoryPoint,
   ZoneSnapshot,
 } from "@/types/deras";
 import { calculateZoneRisk } from "@/lib/risk";
@@ -29,6 +30,7 @@ export interface LocalState {
   zones: ZoneSnapshot[];
   reports: Report[];
   alerts: Alert[];
+  zoneHistory?: ZoneRiskHistoryPoint[];
   officers?: StoredOfficerAccount[];
   auditLog?: AdminAuditEntry[];
   settings?: OperationalSettings;
@@ -106,5 +108,27 @@ export function createDemoState(now = new Date(), mediaSecret = "local-demo-medi
       });
     }
   }
-  return { version: 1, mediaSecret, statusTransitions, zones, reports, alerts, deliveries: [] };
+  const zoneHistory: ZoneRiskHistoryPoint[] = [];
+  for (const zone of zones) {
+    // Seed 8 lightweight demo history points spanning the past 24 hours so trend charts render immediately in local mode.
+    const baseHours = [21, 18, 15, 12, 9, 6, 3, 0];
+    baseHours.forEach((hoursAgo, idx) => {
+      const wave = idx === baseHours.length - 1 ? 0 : Math.round(Math.sin(idx * 0.9 + zone.risk_score) * 1);
+      const rain = Math.max(1, Math.min(5, zone.effective_rain_score + (idx < 3 ? -1 : wave)));
+      const weight = idx === baseHours.length - 1 ? zone.report_weight : Math.max(0, zone.report_weight - (idx < 2 ? 1 : 0));
+      const score = rain + weight;
+      const status = score >= 6 ? "siaga" : score >= 4 ? "waspada" : "aman";
+      zoneHistory.push({
+        id: `40000000-0000-4000-8000-${zone.id.slice(-4)}${String(idx).padStart(8, "0")}`,
+        zone_id: zone.id,
+        rain_score: rain,
+        report_weight: weight,
+        risk_score: score,
+        status,
+        source: "seed_demo",
+        recorded_at: new Date(now.getTime() - hoursAgo * 60 * 60_000).toISOString(),
+      });
+    });
+  }
+  return { version: 1, mediaSecret, statusTransitions, zones, reports, alerts, zoneHistory, deliveries: [] };
 }
