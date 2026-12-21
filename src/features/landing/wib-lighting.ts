@@ -25,6 +25,12 @@ export interface WibLightingPreset {
   lampGlowOpacity: number;
   lampPoolIntensity: number;
   windowEmissive: number;
+  waterDepthScale: number;
+  waterCausticScale: number;
+  waterFoamScale: number;
+  waterEnvIntensity: number;
+  mistOpacity: number;
+  mistColor: string;
 }
 
 /** Returns fractional hour (0..23.99) strictly in WIB (Asia/Jakarta, UTC+7). */
@@ -75,6 +81,12 @@ export const WIB_LIGHTING_PRESETS: Record<WibPeriod, WibLightingPreset> = {
     lampGlowOpacity: 0.03,
     lampPoolIntensity: 0,
     windowEmissive: 0.15,
+    waterDepthScale: 0.9,
+    waterCausticScale: 0.85,
+    waterFoamScale: 0.9,
+    waterEnvIntensity: 1.25,
+    mistOpacity: 0.32,
+    mistColor: "#d3e0e4",
   },
   siang: {
     period: "siang",
@@ -101,6 +113,12 @@ export const WIB_LIGHTING_PRESETS: Record<WibPeriod, WibLightingPreset> = {
     lampGlowOpacity: 0,
     lampPoolIntensity: 0,
     windowEmissive: 0.06,
+    waterDepthScale: 1.0,
+    waterCausticScale: 1.0,
+    waterFoamScale: 1.0,
+    waterEnvIntensity: 1.5,
+    mistOpacity: 0.34,
+    mistColor: "#dce8ec",
   },
   sore: {
     period: "sore",
@@ -127,32 +145,44 @@ export const WIB_LIGHTING_PRESETS: Record<WibPeriod, WibLightingPreset> = {
     lampGlowOpacity: 0.16,
     lampPoolIntensity: 2.2,
     windowEmissive: 1.1,
+    waterDepthScale: 0.48,
+    waterCausticScale: 0.3,
+    waterFoamScale: 0.52,
+    waterEnvIntensity: 0.72,
+    mistOpacity: 0.24,
+    mistColor: "#9c8788",
   },
   malam: {
     period: "malam",
     label: "Malam",
-    skyColor: "#08111c",
-    fogColor: "#0a1521",
-    fogDensity: 0.028,
+    skyColor: "#040911",
+    fogColor: "#050b14",
+    fogDensity: 0.032,
     showHdriBackground: false,
-    envIntensity: 0.3,
-    exposure: 0.98,
-    hemiSky: "#5a7ea3",
-    hemiGround: "#111920",
-    hemiIntensity: 0.6,
-    keyColor: "#9dc0e3",
-    keyIntensity: 1.15,
+    envIntensity: 0.12,
+    exposure: 0.94,
+    hemiSky: "#344f6e",
+    hemiGround: "#080d12",
+    hemiIntensity: 0.34,
+    keyColor: "#7ea1c7",
+    keyIntensity: 0.72,
     keyPosition: [-7, 13, 11],
-    exitRimColor: "#7ea8d1",
-    exitRimIntensity: 1.1,
-    waterBounceColor: "#5394ad",
-    waterBounceIntensity: 2.8,
-    exitBounceColor: "#f5b864",
-    exitBounceIntensity: 3.6,
+    exitRimColor: "#5b7fa6",
+    exitRimIntensity: 0.32,
+    waterBounceColor: "#1f3f52",
+    waterBounceIntensity: 0.35,
+    exitBounceColor: "#d99d4e",
+    exitBounceIntensity: 1.45,
     lampEmissive: 4.2,
-    lampGlowOpacity: 0.55,
-    lampPoolIntensity: 6.5,
+    lampGlowOpacity: 0.5,
+    lampPoolIntensity: 5.5,
     windowEmissive: 2.8,
+    waterDepthScale: 0.05,
+    waterCausticScale: 0.04,
+    waterFoamScale: 0.14,
+    waterEnvIntensity: 0.09,
+    mistOpacity: 0.09,
+    mistColor: "#13212d",
   },
 };
 

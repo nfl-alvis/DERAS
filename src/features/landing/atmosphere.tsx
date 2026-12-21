@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { DRAINAGE } from "./scene-contract";
+import type { WibLightingPreset } from "./wib-lighting";
 
 function seededRandom(seed: number) {
   let state = seed >>> 0;
@@ -14,60 +15,62 @@ function seededRandom(seed: number) {
 }
 
 /** Soft volumetric light shafts entering from the front grate and rear storm portal. */
-function VolumetricShafts() {
+function VolumetricShafts({ lighting }: { lighting: WibLightingPreset }) {
   const frontMeshRef = useRef<THREE.Mesh>(null);
   const exitMeshRef = useRef<THREE.Mesh>(null);
 
-  const materialFront = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-        uniforms: {
-          uTime: { value: 0 },
-          uColor: { value: new THREE.Color("#9ec4cf") },
-          uOpacity: { value: 0.085 },
-        },
-        vertexShader: /* glsl */ `
-          varying vec2 vUv;
-          varying vec3 vNormalView;
-          varying vec3 vViewDir;
-          void main() {
-            vUv = uv;
-            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-            vNormalView = normalize(normalMatrix * normal);
-            vViewDir = normalize(-mvPosition.xyz);
-            gl_Position = projectionMatrix * mvPosition;
-          }
-        `,
-        fragmentShader: /* glsl */ `
-          uniform float uTime;
-          uniform vec3 uColor;
-          uniform float uOpacity;
-          varying vec2 vUv;
-          varying vec3 vNormalView;
-          varying vec3 vViewDir;
-          void main() {
-            float fresnel = pow(abs(dot(vNormalView, vViewDir)), 1.65);
-            float along = smoothstep(0.0, 0.25, vUv.y) * pow(1.0 - vUv.y, 1.55);
-            float bands = 0.8 + 0.2 * sin(vUv.x * 25.13 + uTime * 0.15);
-            float noise = 0.88 + 0.12 * sin(vUv.y * 12.0 - uTime * 0.45 + vUv.x * 6.0);
-            float alpha = fresnel * along * bands * noise * uOpacity;
-            gl_FragColor = vec4(uColor, alpha);
-          }
-        `,
-      }),
-    [],
-  );
+  const materialFront = useMemo(() => {
+    const isNight = lighting.period === "malam";
+    const isDusk = lighting.period === "sore";
+    return new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uColor: { value: new THREE.Color(isNight ? "#4f7296" : isDusk ? "#c88d7c" : "#9ec4cf") },
+        uOpacity: { value: isNight ? 0.025 : isDusk ? 0.055 : 0.085 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewDir;
+        void main() {
+          vUv = uv;
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          vNormalView = normalize(normalMatrix * normal);
+          vViewDir = normalize(-mvPosition.xyz);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewDir;
+        void main() {
+          float fresnel = pow(abs(dot(vNormalView, vViewDir)), 1.65);
+          float along = smoothstep(0.0, 0.25, vUv.y) * pow(1.0 - vUv.y, 1.55);
+          float bands = 0.8 + 0.2 * sin(vUv.x * 25.13 + uTime * 0.15);
+          float noise = 0.88 + 0.12 * sin(vUv.y * 12.0 - uTime * 0.45 + vUv.x * 6.0);
+          float alpha = fresnel * along * bands * noise * uOpacity;
+          gl_FragColor = vec4(uColor, alpha);
+        }
+      `,
+    });
+  }, [lighting.period]);
 
   const materialExit = useMemo(() => {
+    const isNight = lighting.period === "malam";
+    const isDusk = lighting.period === "sore";
     const mat = materialFront.clone();
-    mat.uniforms.uColor.value = new THREE.Color("#b8d7df");
-    mat.uniforms.uOpacity.value = 0.13;
+    mat.uniforms.uColor.value = new THREE.Color(isNight ? "#5d7e9e" : isDusk ? "#d8a484" : "#b8d7df");
+    mat.uniforms.uOpacity.value = isNight ? 0.04 : isDusk ? 0.085 : 0.13;
     return mat;
-  }, [materialFront]);
+  }, [lighting.period, materialFront]);
 
   useEffect(
     () => () => {
@@ -296,7 +299,7 @@ function TunnelMotes() {
 }
 
 /** Soft low-lying mist sheets drifting over the water near the exit mouth. */
-function RiverMist() {
+function RiverMist({ lighting }: { lighting: WibLightingPreset }) {
   const texture = useMemo(() => {
     const size = 128;
     const canvas = document.createElement("canvas");
@@ -347,7 +350,13 @@ function RiverMist() {
           position={[s.x, s.y, s.z]}
         >
           <planeGeometry args={[s.sx, s.sy]} />
-          <meshBasicMaterial map={texture} transparent opacity={0.34} depthWrite={false} />
+          <meshBasicMaterial
+            map={texture}
+            color={lighting.mistColor}
+            transparent
+            opacity={lighting.mistOpacity}
+            depthWrite={false}
+          />
         </mesh>
       ))}
     </group>
@@ -416,13 +425,13 @@ function OutfallTrickles() {
   );
 }
 
-export function DrainageAtmosphere() {
+export function DrainageAtmosphere({ lighting }: { lighting: WibLightingPreset }) {
   return (
     <>
-      <VolumetricShafts />
+      <VolumetricShafts lighting={lighting} />
       <StormRain />
       <TunnelMotes />
-      <RiverMist />
+      <RiverMist lighting={lighting} />
       <OutfallTrickles />
     </>
   );

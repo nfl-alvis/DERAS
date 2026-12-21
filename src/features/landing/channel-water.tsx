@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { DRAINAGE } from "./scene-contract";
+import type { WibLightingPreset } from "./wib-lighting";
 
 const WATER_VERTEX_PARS = /* glsl */ `
 varying vec3 vWaterWorldPosition;
@@ -30,6 +31,9 @@ uniform float uWaterHalfWidth;
 uniform float uWaterCatchZ;
 uniform float uFrontZ;
 uniform float uBackZ;
+uniform float uDepthScale;
+uniform float uCausticScale;
+uniform float uFoamScale;
 
 float derasHash21(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -127,21 +131,23 @@ float derasWaterFoam(vec2 p, float time) {
 `;
 
 /** Multi-layer stormwater shader; positive world Z is the downstream flow direction. */
-export function ChannelWater() {
+export function ChannelWater({ lighting }: { lighting: WibLightingPreset }) {
   const timeUniform = useRef({ value: 0 });
+  const { period, waterDepthScale, waterCausticScale, waterFoamScale, waterEnvIntensity } = lighting;
+
   const material = useMemo(() => {
     const result = new THREE.MeshPhysicalMaterial({
       name: "DERAS HD flowing stormwater",
-      color: "#1b3f44",
-      metalness: 0.04,
-      roughness: 0.12,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.085,
+      color: period === "malam" ? "#02060a" : period === "sore" ? "#102227" : "#1b3f44",
+      metalness: period === "malam" ? 0.0 : 0.04,
+      roughness: period === "malam" ? 0.26 : 0.12,
+      clearcoat: period === "malam" ? 0.18 : 1.0,
+      clearcoatRoughness: period === "malam" ? 0.3 : 0.085,
       ior: 1.333,
-      reflectivity: 0.92,
-      envMapIntensity: 1.5,
+      reflectivity: period === "malam" ? 0.16 : 0.92,
+      envMapIntensity: waterEnvIntensity,
       transparent: true,
-      opacity: 0.88,
+      opacity: period === "malam" ? 0.97 : 0.88,
       depthWrite: false,
     });
     result.onBeforeCompile = (shaderParameters) => {
@@ -150,6 +156,9 @@ export function ChannelWater() {
       shaderParameters.uniforms.uWaterCatchZ = { value: DRAINAGE.catchLineZ };
       shaderParameters.uniforms.uFrontZ = { value: DRAINAGE.frontZ };
       shaderParameters.uniforms.uBackZ = { value: DRAINAGE.backZ };
+      shaderParameters.uniforms.uDepthScale = { value: waterDepthScale };
+      shaderParameters.uniforms.uCausticScale = { value: waterCausticScale };
+      shaderParameters.uniforms.uFoamScale = { value: waterFoamScale };
 
       shaderParameters.vertexShader = shaderParameters.vertexShader
         .replace("#include <common>", `#include <common>\n${WATER_VERTEX_PARS}`)
@@ -162,32 +171,33 @@ export function ChannelWater() {
           vec2 wp = vWaterWorldPosition.xz;
           float waterFoam = derasWaterFoam(wp, uWaterTime);
           float turbidity = derasFbm(wp * vec2(0.42, 0.65) - vec2(0.0, uWaterTime * 0.18));
-          // Beer-Lambert shallow-to-deep stormwater gradient
+          // Beer-Lambert shallow-to-deep stormwater gradient scaled by WIB daylight
           float bankProximity = smoothstep(uWaterHalfWidth - 1.15, uWaterHalfWidth - 0.05, abs(wp.x));
-          vec3 deepCol = vec3(0.045, 0.115, 0.128);
-          vec3 shallowCol = vec3(0.16, 0.255, 0.215);
+          vec3 deepCol = vec3(0.045, 0.115, 0.128) * mix(0.08, 1.0, uDepthScale);
+          vec3 shallowCol = vec3(0.16, 0.255, 0.215) * mix(0.06, 1.0, uDepthScale);
           diffuseColor.rgb = mix(deepCol, shallowCol, bankProximity * 0.72 + turbidity * 0.28);
 
-          // Daylight caustics shimmering near both open portal mouths
+          // Daylight caustics shimmering near both open portal mouths (suppressed at night)
           float frontLight = smoothstep(uFrontZ - 6.5, uFrontZ + 1.5, wp.y);
           float exitLight = smoothstep(uBackZ + 8.5, uBackZ - 2.0, wp.y);
           float lightZone = clamp(frontLight * 0.72 + exitLight * 1.15 + 0.16, 0.0, 1.0);
           float c1 = derasVoronoiCaustic(wp * 1.35 - vec2(0.0, uWaterTime * 0.52), uWaterTime);
           float c2 = derasVoronoiCaustic(wp * 2.15 + vec2(0.35, -uWaterTime * 0.36), uWaterTime * 1.2 + 2.1);
           float caustic = clamp(c1 * 0.65 + c2 * 0.5, 0.0, 1.0) * lightZone;
-          diffuseColor.rgb += vec3(0.24, 0.37, 0.38) * caustic * (1.0 - waterFoam) * 0.72;
+          diffuseColor.rgb += vec3(0.24, 0.37, 0.38) * caustic * (1.0 - waterFoam) * 0.72 * uCausticScale;
 
           // Subtle raindrop impact highlights (computed once per pixel and reused in normal map)
           vec2 derasCachedRain = derasRainRipples(wp, uWaterTime);
           float ringSpark = clamp(length(derasCachedRain) * 7.5, 0.0, 0.45);
-          diffuseColor.rgb += vec3(0.32, 0.41, 0.44) * ringSpark * 0.4;
+          diffuseColor.rgb += vec3(0.32, 0.41, 0.44) * ringSpark * 0.4 * mix(0.08, 1.0, uDepthScale);
 
-          // Organic wet foam along banks and debris catch line
-          vec3 foamCol = vec3(0.76, 0.82, 0.79);
+          // Organic wet foam along banks and debris catch line (dimmed in night shadows)
+          vec3 foamCol = vec3(0.76, 0.82, 0.79) * uFoamScale;
           diffuseColor.rgb = mix(diffuseColor.rgb, foamCol, waterFoam * 0.82);
 
-          // Transparency allows gravel bed + caustics to read near banks and open light
-          diffuseColor.a = mix(0.84, 0.96, clamp(waterFoam + (1.0 - bankProximity) * 0.18, 0.0, 1.0));
+          // Darker, slightly denser water at night so riverbed caustics do not brighten it
+          float nightOpacityBoost = mix(0.11, 0.0, uDepthScale);
+          diffuseColor.a = mix(0.84 + nightOpacityBoost, 0.98, clamp(waterFoam + (1.0 - bankProximity) * 0.18, 0.0, 1.0));
         `)
         .replace("#include <roughnessmap_fragment>", /* glsl */ `
           #include <roughnessmap_fragment>
@@ -202,9 +212,9 @@ export function ChannelWater() {
         `)
         .replace("clearcoatNormal = nonPerturbedNormal;", "clearcoatNormal = normal;");
     };
-    result.customProgramCacheKey = () => "deras-channel-water-hd-v6";
+    result.customProgramCacheKey = () => `deras-channel-water-hd-v8-${period}`;
     return result;
-  }, []);
+  }, [period, waterCausticScale, waterDepthScale, waterEnvIntensity, waterFoamScale]);
 
   useEffect(() => () => material.dispose(), [material]);
   useFrame(({ clock }) => {

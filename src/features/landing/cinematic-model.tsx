@@ -485,7 +485,7 @@ export function CinematicModel({ progress, reducedMotion, onFirstFrame }: SceneP
       <ConcreteCulvert textures={library} anisotropy={anisotropy} />
       <UrbanDiorama textures={library} anisotropy={anisotropy} lighting={lighting} />
       <FixedGrate rustyMetal={library.rustyMetal} concrete={library.concrete} anisotropy={anisotropy} />
-      <DrainageAtmosphere />
+      <DrainageAtmosphere lighting={lighting} />
       <ReportMarker />
     </>
   );

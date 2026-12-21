@@ -79,9 +79,11 @@ function makeStaffGaugeTexture() {
 }
 
 /** Submerged riverbed gravel floor with animated Voronoi caustic shimmer. */
-function RiverBed({ textures, anisotropy }: { textures: DrainageTextureLibrary; anisotropy: number }) {
+function RiverBed({ textures, anisotropy, lighting }: { textures: DrainageTextureLibrary; anisotropy: number; lighting: WibLightingPreset }) {
   const meshRef = useRef<THREE.Mesh>(null);
   const gravel = useMemo(() => clonePbrSet(textures.riverBed, 4, 18, anisotropy), [anisotropy, textures.riverBed]);
+  const causticScaleRef = useRef({ value: lighting.waterCausticScale });
+  const bedScaleRef = useRef({ value: lighting.waterDepthScale });
 
   const material = useMemo(() => {
     const mat = new THREE.MeshStandardMaterial({
@@ -96,6 +98,8 @@ function RiverBed({ textures, anisotropy }: { textures: DrainageTextureLibrary; 
     mat.onBeforeCompile = (shader) => {
       const uniforms = shader.uniforms;
       uniforms.uCausticTime = { value: 0 };
+      uniforms.uCausticScale = causticScaleRef.current;
+      uniforms.uBedScale = bedScaleRef.current;
       mat.userData.causticUniform = uniforms.uCausticTime;
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vBedWorld;")
@@ -110,6 +114,8 @@ function RiverBed({ textures, anisotropy }: { textures: DrainageTextureLibrary; 
           #include <common>
           varying vec3 vBedWorld;
           uniform float uCausticTime;
+          uniform float uCausticScale;
+          uniform float uBedScale;
           float bedPattern(vec2 p, float t) {
             float a = sin(p.x * 3.1 + sin(p.y * 2.4 - t * 1.1) * 1.2);
             float b = sin(p.y * 3.6 + cos(p.x * 2.2 + t * 0.9) * 1.1);
@@ -125,14 +131,19 @@ function RiverBed({ textures, anisotropy }: { textures: DrainageTextureLibrary; 
           float openGlow = clamp(smoothstep(-3.0, 7.0, vBedWorld.z) * 0.7 + smoothstep(-5.0, -14.0, vBedWorld.z) * 1.05 + 0.12, 0.0, 1.0);
           float bridgeShade = 1.0 - 0.58 * exp(-pow((vBedWorld.z + 24.5) / 3.4, 2.0));
           float c = bedPattern(vBedWorld.xz * 1.45 - vec2(0.0, uCausticTime * 0.45), uCausticTime);
-          diffuseColor.rgb *= 0.58 * bridgeShade;
-          diffuseColor.rgb += vec3(0.16, 0.28, 0.28) * c * openGlow * bridgeShade * 0.85;
+          diffuseColor.rgb *= 0.58 * bridgeShade * mix(0.22, 1.0, uBedScale);
+          diffuseColor.rgb += vec3(0.16, 0.28, 0.28) * c * openGlow * bridgeShade * 0.85 * uCausticScale;
           `,
         );
     };
-    mat.customProgramCacheKey = () => "deras-riverbed-caustics-v2";
+    mat.customProgramCacheKey = () => "deras-riverbed-caustics-v3";
     return mat;
   }, [gravel]);
+
+  useEffect(() => {
+    causticScaleRef.current.value = lighting.waterCausticScale;
+    bedScaleRef.current.value = lighting.waterDepthScale;
+  }, [lighting.waterCausticScale, lighting.waterDepthScale]);
 
   useEffect(
     () => () => {
@@ -876,13 +887,13 @@ function ExitEnvironment({ textures, anisotropy, lighting }: { textures: Drainag
         roughness: 0.3,
       }),
       dischargeFoam: new THREE.MeshBasicMaterial({
-        color: "#cfdcd9",
+        color: lighting.period === "malam" ? "#1d2c34" : lighting.period === "sore" ? "#7e6f6b" : "#cfdcd9",
         transparent: true,
-        opacity: 0.32,
+        opacity: lighting.period === "malam" ? 0.14 : lighting.period === "sore" ? 0.22 : 0.32,
         depthWrite: false,
       }),
     }),
-    [concrete, foliageTex, gaugeTex, lighting.windowEmissive, stoneBank],
+    [concrete, foliageTex, gaugeTex, lighting.period, lighting.windowEmissive, stoneBank],
   );
 
   useEffect(
@@ -1180,12 +1191,12 @@ function CityStreet({ textures, anisotropy, lighting }: { textures: DrainageText
 export function UrbanDiorama({ textures, anisotropy, lighting }: { textures: DrainageTextureLibrary; anisotropy: number; lighting: WibLightingPreset }) {
   return (
     <group>
-      <RiverBed textures={textures} anisotropy={anisotropy} />
+      <RiverBed textures={textures} anisotropy={anisotropy} lighting={lighting} />
       <BankBoulders textures={textures} anisotropy={anisotropy} />
       <OverhangingFerns />
       <ExitEnvironment textures={textures} anisotropy={anisotropy} lighting={lighting} />
       <CityStreet textures={textures} anisotropy={anisotropy} lighting={lighting} />
-      <ChannelWater />
+      <ChannelWater lighting={lighting} />
       <FlowingDebris />
     </group>
   );
