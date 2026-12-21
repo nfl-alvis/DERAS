@@ -20,7 +20,7 @@ export function usePwa(alerts: Alert[] | null) {
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js", { scope: "/app" }).catch(() => {
+      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
         // Pelaporan utama tetap berfungsi jika registrasi PWA diblokir browser.
       });
     }
@@ -86,7 +86,7 @@ export function usePwa(alerts: Alert[] | null) {
           icon: "/icons/icon-192.png",
           badge: "/icons/badge-96.png",
           tag: `deras-${alert.id}`,
-          data: { url: "/app", alertId: alert.id, simulation: alert.triggered_by === "simulasi" },
+          data: { url: "/lapor", alertId: alert.id, simulation: alert.triggered_by === "simulasi" },
         };
         try {
           if ("serviceWorker" in navigator) {

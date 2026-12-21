@@ -69,6 +69,7 @@ function configureMap(
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.anisotropy = anisotropy;
   tex.channel = 0;
+  tex.needsUpdate = true;
   return tex;
 }
 

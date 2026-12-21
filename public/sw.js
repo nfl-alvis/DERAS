@@ -1,6 +1,6 @@
-const SHELL_CACHE = "deras-lapor-shell-v2";
-const RUNTIME_CACHE = "deras-lapor-runtime-v2";
-const OFFLINE_URL = "/app/offline";
+const SHELL_CACHE = "deras-lapor-shell-v3";
+const RUNTIME_CACHE = "deras-lapor-runtime-v3";
+const OFFLINE_URL = "/lapor/offline";
 const INSTALL_ASSETS = [
   OFFLINE_URL,
   "/manifest.webmanifest",
@@ -9,6 +9,14 @@ const INSTALL_ASSETS = [
   "/icons/icon-maskable-512.png",
   "/icons/badge-96.png",
 ];
+
+function isCacheableResponse(response) {
+  if (!response || !response.ok) return false;
+  if (response.headers.has("set-cookie")) return false;
+  const cacheControl = (response.headers.get("cache-control") || "").toLowerCase();
+  if (cacheControl.includes("no-store") || cacheControl.includes("private")) return false;
+  return true;
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -42,12 +50,12 @@ async function networkFirstNavigation(request) {
   const cache = await caches.open(RUNTIME_CACHE);
   try {
     const response = await fetch(request);
-    if (response.ok && new URL(request.url).pathname === "/app") {
-      await cache.put("/app", response.clone());
+    if (isCacheableResponse(response) && new URL(request.url).pathname === "/lapor") {
+      await cache.put("/lapor", response.clone());
     }
     return response;
   } catch {
-    return (await cache.match(request)) || (await cache.match("/app")) || (await caches.match(OFFLINE_URL)) || Response.error();
+    return (await cache.match(request)) || (await cache.match("/lapor")) || (await caches.match(OFFLINE_URL)) || Response.error();
   }
 }
 
@@ -56,7 +64,7 @@ async function cacheFirstAsset(request) {
   const cached = await cache.match(request);
   if (cached) return cached;
   const response = await fetch(request);
-  if (response.ok) await cache.put(request, response.clone());
+  if (isCacheableResponse(response)) await cache.put(request, response.clone());
   return response;
 }
 
@@ -65,7 +73,7 @@ async function networkFirstAsset(request) {
   const cached = await cache.match(request);
   try {
     const response = await fetch(request);
-    if (response.ok) await cache.put(request, response.clone());
+    if (isCacheableResponse(response)) await cache.put(request, response.clone());
     return response;
   } catch {
     return cached || Response.error();
@@ -76,9 +84,11 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  if (url.origin !== self.location.origin) return;
+  // Never intercept or cache API calls or admin console surfaces.
+  if (url.pathname.startsWith("/api/") || url.pathname === "/admin" || url.pathname.startsWith("/admin/")) return;
 
-  if (request.mode === "navigate" && (url.pathname === "/app" || url.pathname.startsWith("/app/"))) {
+  if (request.mode === "navigate" && (url.pathname === "/lapor" || url.pathname.startsWith("/lapor/"))) {
     event.respondWith(networkFirstNavigation(request));
     return;
   }
@@ -95,10 +105,19 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = event.notification.data?.url || "/app";
+  const rawUrl = typeof event.notification.data?.url === "string" ? event.notification.data.url : "/lapor";
+  let targetUrl = "/lapor";
+  try {
+    const parsed = new URL(rawUrl, self.location.origin);
+    if (parsed.origin === self.location.origin && (parsed.pathname === "/lapor" || parsed.pathname === "/dashboard")) {
+      targetUrl = parsed.pathname;
+    }
+  } catch {
+    targetUrl = "/lapor";
+  }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clients) => {
-      const existing = clients.find((client) => new URL(client.url).pathname === "/app");
+      const existing = clients.find((client) => new URL(client.url).pathname === targetUrl);
       if (existing) {
         await existing.focus();
         return;

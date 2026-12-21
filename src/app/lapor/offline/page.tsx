@@ -19,14 +19,14 @@ export default function OfflinePage() {
         <CloudOff size={44} className="lapor-offline-icon" aria-hidden="true" />
         <h1>Kamu sedang offline</h1>
         <p className="lapor-result-message">
-          DERAS tidak dapat mengambil status risiko atau mengirim foto sekarang. Jika halaman utama Lapor sudah ter-cache, laporan dapat disimpan sebagai draf lokal di perangkat dan dikirim ulang manual saat online.
+          DERAS tidak dapat mengambil status risiko atau mengirim foto sekarang. Jika halaman Lapor sudah ter-cache, laporan dapat disimpan sebagai draf lokal di perangkat dan dikirim ulang manual saat online.
         </p>
         <p className="lapor-safety-note">
           <Wifi size={20} aria-hidden="true" />
-          <span>Aktifkan data seluler atau Wi-Fi lalu buka ulang DERAS Lapor. Tidak ada unggah otomatis di latar belakang.</span>
+          <span>Aktifkan data seluler atau Wi-Fi lalu buka ulang halaman Lapor. Tidak ada unggah otomatis di latar belakang.</span>
         </p>
-        <Link className="lapor-button lapor-button-primary" href="/app">
-          Coba buka DERAS lagi
+        <Link className="lapor-button lapor-button-primary" href="/lapor">
+          Coba buka DERAS Lapor lagi
         </Link>
       </section>
     </main>

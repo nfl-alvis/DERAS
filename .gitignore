@@ -29,3 +29,6 @@ test-results/
 validation-screenshots/
 
 .supabase/
+supabase/.temp/
+.vercel
+.env*

@@ -58,6 +58,7 @@ export function HomeView({ snapshot, loading, error, onRefresh, geolocation, pwa
 
   return (
     <div className="lapor-home lapor-view-enter">
+      <div className="lapor-home-primary">
       <section className="lapor-risk-card" aria-labelledby="risk-heading">
         <div className="lapor-risk-topline">
           <span className="lapor-live-label"><span /> Risiko di sekitarmu</span>
@@ -122,7 +123,9 @@ export function HomeView({ snapshot, loading, error, onRefresh, geolocation, pwa
         <span><strong>Lapor saluran atau genangan</strong><small>Kamera + GPS · verifikasi segera setelah unggah</small></span>
         <ArrowRight size={22} aria-hidden="true" />
       </button>
+      </div>
 
+      <aside className="lapor-home-side" aria-label="Informasi dan pemasangan aplikasi">
       {snapshot?.alerts[0] ? (
         <section className={`lapor-latest-alert lapor-alert-${snapshot.alerts[0].severity}`} aria-labelledby="latest-alert-heading">
           <div className="lapor-card-title"><Bell size={19} /><h2 id="latest-alert-heading">Peringatan terbaru</h2><span>{formatDateTime(snapshot.alerts[0].created_at)}</span></div>
@@ -147,9 +150,19 @@ export function HomeView({ snapshot, loading, error, onRefresh, geolocation, pwa
 
       {!pwa.installed && pwa.installAvailable ? (
         <button className="lapor-install-card" type="button" onClick={() => void pwa.install()}>
-          <Smartphone size={23} /><span><strong>Pasang DERAS di layar utama</strong><small>Akses lebih cepat layaknya aplikasi.</small></span><Download size={21} />
+          <Smartphone size={23} /><span><strong>Pasang aplikasi DERAS</strong><small>Lapor dan Radar langsung dari layar utama atau desktop.</small></span><Download size={21} />
         </button>
-      ) : pwa.installed ? <p className="lapor-installed-note"><CheckCircle2 size={17} /> DERAS terpasang di perangkat ini.</p> : null}
+      ) : pwa.installed ? (
+        <p className="lapor-installed-note"><CheckCircle2 size={17} /> Aplikasi DERAS terpasang di perangkat ini.</p>
+      ) : (
+        <div className="lapor-install-guide">
+          <Smartphone size={20} aria-hidden="true" />
+          <div>
+            <strong>Tersedia sebagai aplikasi web (PWA)</strong>
+            <p>Di Chrome/Edge pilih menu Instal aplikasi, atau di Safari iOS ketuk Bagikan lalu Tambahkan ke Layar Utama. Versi Android (Capacitor) memakai halaman yang sama.</p>
+          </div>
+        </div>
+      )}
 
       <details className="lapor-how-card">
         <summary><span><small>CARA KERJA</small><strong>Bagaimana laporan diverifikasi?</strong></span><ChevronDown size={20} aria-hidden="true" /></summary>
@@ -161,6 +174,7 @@ export function HomeView({ snapshot, loading, error, onRefresh, geolocation, pwa
       </details>
 
       <p className="lapor-data-footnote">{modeLabel}{snapshot ? ` · Snapshot ${formatDateTime(snapshot.updated_at)}` : ""}. Bukan pengganti arahan resmi BPBD.</p>
+      </aside>
     </div>
   );
 }

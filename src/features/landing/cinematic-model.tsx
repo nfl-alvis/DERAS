@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Environment } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -398,6 +398,19 @@ function ReportMarker() {
   );
 }
 
+class EnvironmentBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: Error) {
+    console.warn("[DERAS 3D] HDRI environment fallback:", error.message);
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 export function CinematicModel({ progress, reducedMotion, onFirstFrame }: SceneProps) {
   const { library, anisotropy } = useDrainageTextures();
 
@@ -406,14 +419,18 @@ export function CinematicModel({ progress, reducedMotion, onFirstFrame }: SceneP
       <CinematicCamera progress={progress} reducedMotion={reducedMotion} onFirstFrame={onFirstFrame} />
       <color attach="background" args={[MATERIAL.stormMist]} />
       <fogExp2 attach="fog" args={[MATERIAL.stormMist, 0.038]} />
-      <Environment
-        files="/hdri/approaching_storm_1k.hdr"
-        background
-        backgroundBlurriness={0.035}
-        environmentIntensity={0.85}
-        resolution={256}
-        frames={1}
-      />
+      <EnvironmentBoundary>
+        <Suspense fallback={null}>
+          <Environment
+            files="/hdri/approaching_storm_1k.hdr"
+            background
+            backgroundBlurriness={0.035}
+            environmentIntensity={0.85}
+            resolution={256}
+            frames={1}
+          />
+        </Suspense>
+      </EnvironmentBoundary>
 
       {/* Moody overcast storm key + cool skylight bounce + warm portal contrast */}
       <hemisphereLight args={["#aec5cf", "#23302b", 0.78]} />

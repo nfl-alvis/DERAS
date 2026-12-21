@@ -69,7 +69,7 @@ export default function RadarDashboard() {
         <nav className={styles.headerNav} aria-label="Navigasi antar antarmuka DERAS">
           <Link href="/">Beranda</Link>
           <Link href="/dashboard" aria-current="page">Radar</Link>
-          <Link href="/app">Lapor</Link>
+          <Link href="/lapor">Lapor</Link>
         </nav>
         <div className={styles.headerActions}>
           <div className={styles.connectionStatus}>

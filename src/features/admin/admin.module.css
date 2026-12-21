@@ -331,7 +331,7 @@
 }
 .flagsGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 10px;
 }
 .flagRow {
@@ -344,6 +344,10 @@
   background: #0d1215;
   padding: 10px 12px;
   font-size: 12px;
+}
+.flagRow span:last-child {
+  white-space: nowrap;
+  flex: none;
 }
 .flagOn {
   color: #79d4aa;

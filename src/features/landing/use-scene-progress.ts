@@ -16,19 +16,26 @@ export function useSceneProgress(target: RefObject<HTMLElement | null>): MotionV
         frame = 0;
         const element = target.current;
         if (!element) return;
-        const top = element.getBoundingClientRect().top + window.scrollY;
+        const rect = element.getBoundingClientRect();
         const travel = Math.max(1, element.offsetHeight - window.innerHeight);
-        const value = Math.min(1, Math.max(0, (window.scrollY - top) / travel));
+        const value = Math.min(1, Math.max(0, -rect.top / travel));
         progress.set(value);
-
       });
     };
     update();
     window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
+    window.addEventListener("resize", update, { passive: true });
+    window.visualViewport?.addEventListener("resize", update);
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver === "function" && target.current) {
+      resizeObserver = new ResizeObserver(update);
+      resizeObserver.observe(target.current);
+    }
     return () => {
       window.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
+      window.visualViewport?.removeEventListener("resize", update);
+      resizeObserver?.disconnect();
       cancelAnimationFrame(frame);
     };
   }, [progress, target]);

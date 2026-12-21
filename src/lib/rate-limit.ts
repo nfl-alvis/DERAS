@@ -72,6 +72,99 @@ export function checkReportRateLimit(
   return checkRateLimit("reports", key, { ...options, max });
 }
 
+interface UpstashConfig {
+  url: string;
+  token: string;
+}
+
+function getUpstashConfig(): UpstashConfig | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, "");
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) return null;
+  if (!/^https?:\/\//i.test(url)) return null;
+  return { url, token };
+}
+
+function safeBucketSegment(value: string): string {
+  return value.replace(/[^a-zA-Z0-9._:-]/g, "_").slice(0, 64) || "local";
+}
+
+export async function checkRateLimitAsync(
+  namespace: string,
+  clientKey: string,
+  options?: { max?: number; windowMs?: number; now?: number; fetchImplementation?: typeof fetch },
+): Promise<RateLimitResult> {
+  const upstash = getUpstashConfig();
+  if (!upstash) {
+    return checkRateLimit(namespace, clientKey, options);
+  }
+
+  const max = options?.max ?? DEFAULT_MAX_REQUESTS;
+  const windowMs = options?.windowMs ?? DEFAULT_WINDOW_MS;
+  const key = `deras:rl:${safeBucketSegment(namespace)}:${safeBucketSegment(clientKey)}`;
+  const fetchFn = options?.fetchImplementation ?? fetch;
+
+  try {
+    const response = await fetchFn(`${upstash.url}/pipeline`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${upstash.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify([
+        ["INCR", key],
+        ["PTTL", key],
+      ]),
+      signal: AbortSignal.timeout(2000),
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      return checkRateLimit(namespace, clientKey, options);
+    }
+    const payload = (await response.json()) as Array<{ result?: unknown; error?: string }>;
+    if (!Array.isArray(payload) || payload.length < 2) {
+      return checkRateLimit(namespace, clientKey, options);
+    }
+    const count = Number(payload[0]?.result);
+    let pttl = Number(payload[1]?.result);
+    if (!Number.isFinite(count) || count < 1) {
+      return checkRateLimit(namespace, clientKey, options);
+    }
+    if (!Number.isFinite(pttl) || pttl < 0) {
+      pttl = windowMs;
+      await fetchFn(`${upstash.url}/pexpire/${encodeURIComponent(key)}/${Math.max(1000, Math.floor(windowMs))}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${upstash.token}` },
+        signal: AbortSignal.timeout(1500),
+        cache: "no-store",
+      }).catch(() => undefined);
+    }
+    if (count > max) {
+      return {
+        allowed: false,
+        remaining: 0,
+        retryAfterSeconds: Math.max(1, Math.ceil(pttl / 1000)),
+      };
+    }
+    return {
+      allowed: true,
+      remaining: Math.max(0, max - count),
+      retryAfterSeconds: 0,
+    };
+  } catch {
+    return checkRateLimit(namespace, clientKey, options);
+  }
+}
+
+export async function checkReportRateLimitAsync(
+  key: string,
+  options?: { max?: number; windowMs?: number; now?: number; fetchImplementation?: typeof fetch },
+): Promise<RateLimitResult> {
+  const envMax = Number(process.env.REPORT_RATE_LIMIT_MAX);
+  const max = options?.max ?? (Number.isFinite(envMax) && envMax > 0 ? Math.floor(envMax) : DEFAULT_MAX_REQUESTS);
+  return checkRateLimitAsync("reports", key, { ...options, max });
+}
+
 export function rateLimitResponse(message: string, retryAfterSeconds: number): Response {
   return new Response(JSON.stringify({ error: message }), {
     status: 429,

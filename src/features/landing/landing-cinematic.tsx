@@ -5,7 +5,7 @@ import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from
 import { Canvas } from "@react-three/fiber";
 import { ACESFilmicToneMapping, PCFShadowMap } from "three";
 import { useReducedMotion, type MotionValue } from "motion/react";
-import { StaticCity } from "./cinematic-model";
+import { StaticCity } from "./static-city";
 import "./cinematic.css";
 
 const CinematicModel = dynamic(
@@ -35,30 +35,51 @@ export function LandingCinematic({
   progress: MotionValue<number>;
 }) {
   const systemReducedMotion = useReducedMotion();
-  const [sceneVisible, setSceneVisible] = useState(false);
+  const [sceneVisible, setSceneVisible] = useState(true);
+  const [hasEnteredView, setHasEnteredView] = useState(false);
   const [sceneEnhancementReady, setSceneEnhancementReady] = useState(false);
   const [sceneReady, setSceneReady] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [lowBandwidth, setLowBandwidth] = useState(false);
   const hostRef = useRef<HTMLDivElement>(null);
+  const cleanupContextRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 768px)");
-    const sync = () => setIsMobileViewport(mq.matches);
-    sync();
-    mq.addEventListener("change", sync);
-    const nav = navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } };
-    if (nav.connection?.saveData || ["slow-2g", "2g"].includes(nav.connection?.effectiveType ?? "")) {
-      queueMicrotask(() => setLowBandwidth(true));
-    }
-    return () => mq.removeEventListener("change", sync);
+    const syncViewport = () => setIsMobileViewport(mq.matches);
+    syncViewport();
+    mq.addEventListener("change", syncViewport);
+
+    type NetworkInfo = {
+      saveData?: boolean;
+      effectiveType?: string;
+      addEventListener?: (type: string, listener: () => void) => void;
+      removeEventListener?: (type: string, listener: () => void) => void;
+    };
+    const nav = navigator as Navigator & { connection?: NetworkInfo };
+    const connection = nav.connection;
+    const syncConnection = () => {
+      setLowBandwidth(Boolean(connection?.saveData || connection?.effectiveType === "slow-2g"));
+    };
+    syncConnection();
+    connection?.addEventListener?.("change", syncConnection);
+
+    return () => {
+      mq.removeEventListener("change", syncViewport);
+      connection?.removeEventListener?.("change", syncConnection);
+    };
   }, []);
 
   useEffect(() => {
     const element = hostRef.current;
     if (!element) return;
     const observer = new IntersectionObserver(
-      ([entry]) => setSceneVisible(entry.isIntersecting),
+      ([entry]) => {
+        const visible = entry.isIntersecting;
+        setSceneVisible(visible);
+        if (visible) setHasEnteredView(true);
+      },
       { threshold: 0.01 },
     );
     observer.observe(element);
@@ -66,33 +87,34 @@ export function LandingCinematic({
   }, []);
 
   useEffect(() => {
-    if (systemReducedMotion || lowBandwidth || !sceneVisible || sceneEnhancementReady) return;
-    if (typeof window.requestIdleCallback === "function") {
-      const handle = window.requestIdleCallback(
-        () => setSceneEnhancementReady(true),
-        { timeout: 600 },
-      );
-      return () => window.cancelIdleCallback(handle);
-    }
-    const timeout = window.setTimeout(() => setSceneEnhancementReady(true), 250);
-    return () => window.clearTimeout(timeout);
-  }, [lowBandwidth, sceneEnhancementReady, sceneVisible, systemReducedMotion]);
+    if (systemReducedMotion !== false || lowBandwidth || !hasEnteredView || sceneEnhancementReady) return;
+    const frame = window.requestAnimationFrame(() => setSceneEnhancementReady(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, [hasEnteredView, lowBandwidth, sceneEnhancementReady, systemReducedMotion]);
+
+  useEffect(() => () => {
+    cleanupContextRef.current?.();
+    cleanupContextRef.current = null;
+  }, []);
 
   const reducedMotion = systemReducedMotion ?? true;
+  const shouldMountCanvas = !reducedMotion && !lowBandwidth && hasEnteredView && sceneEnhancementReady;
+
   return (
     <div
       ref={hostRef}
       className="landing-world"
       aria-describedby="landing-scene-summary"
-      data-scene-ready={sceneReady}
+      data-scene-ready={sceneReady && !contextLost}
     >
       <div className="landing-canvas">
         <SceneBoundary>
-          {reducedMotion || lowBandwidth || !sceneVisible || !sceneEnhancementReady ? (
+          {!shouldMountCanvas ? (
             <StaticCity />
           ) : (
             <>
               <Canvas
+                frameloop={sceneVisible && !contextLost ? "always" : "never"}
                 shadows="percentage"
                 dpr={isMobileViewport ? [1, 1.5] : [1, 2]}
                 camera={{ position: [0, 0.75, 11.2], fov: 44, near: 0.03, far: 120 }}
@@ -105,6 +127,7 @@ export function LandingCinematic({
                 }}
                 onCreated={({ gl }) => {
                   setSceneReady(false);
+                  setContextLost(false);
                   gl.shadowMap.autoUpdate = false;
                   gl.shadowMap.needsUpdate = true;
                   gl.shadowMap.type = PCFShadowMap;
@@ -113,6 +136,23 @@ export function LandingCinematic({
                     "aria-label",
                     "Kamera bergerak maju melewati celah jeruji drainase baja tetap, menyusuri aliran air hujan dengan sampah menuju jeruji, hingga keluar ke saluran sungai dan jembatan rangka baja.",
                   );
+
+                  cleanupContextRef.current?.();
+                  const onLost = (event: Event) => {
+                    event.preventDefault();
+                    setContextLost(true);
+                    console.warn("[DERAS 3D] WebGL context lost; showing static fallback until restored.");
+                  };
+                  const onRestored = () => {
+                    setContextLost(false);
+                    gl.shadowMap.needsUpdate = true;
+                  };
+                  gl.domElement.addEventListener("webglcontextlost", onLost, false);
+                  gl.domElement.addEventListener("webglcontextrestored", onRestored, false);
+                  cleanupContextRef.current = () => {
+                    gl.domElement.removeEventListener("webglcontextlost", onLost, false);
+                    gl.domElement.removeEventListener("webglcontextrestored", onRestored, false);
+                  };
                 }}
               >
                 <Suspense fallback={null}>
@@ -123,7 +163,7 @@ export function LandingCinematic({
                   />
                 </Suspense>
               </Canvas>
-              {!sceneReady && (
+              {(!sceneReady || contextLost) && (
                 <div className="landing-scene-loading" aria-hidden="true">
                   <StaticCity titleId="loading-city" />
                 </div>

@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 
-const target = process.env.CAPACITOR_SERVER_URL || "http://10.0.2.2:3000/app";
+const target = process.env.CAPACITOR_SERVER_URL || "http://10.0.2.2:3000/lapor";
 const escapedTarget = target.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const html = `<!doctype html>
 <html lang="id">

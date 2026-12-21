@@ -122,7 +122,9 @@ export function isAllowedAdminEmail(email: string | undefined): boolean {
 export function isAllowedOfficerEmail(email: string | undefined): boolean {
   if (isAllowedAdminEmail(email)) return true;
   const allowlist = parseAllowlist(process.env.OFFICER_EMAILS);
-  if (allowlist.length === 0) return true;
+  if (allowlist.length === 0) {
+    return Boolean(email && !isProductionStrict());
+  }
   return Boolean(email && allowlist.includes(email.toLowerCase()));
 }
 
@@ -172,8 +174,9 @@ export async function lookupAdminSession(request: Request): Promise<AuthLookup> 
       try {
         const { data, error } = await getSupabaseAdmin().auth.getUser(bearer);
         const user = data?.user;
+        const isBanned = Boolean(user?.banned_until && Date.parse(user.banned_until) > Date.now());
         const isAdmin = user?.app_metadata?.role === "admin" || isAllowedAdminEmail(user?.email);
-        if (!error && user && isAdmin) {
+        if (!error && user && !isBanned && isAdmin) {
           return {
             session: {
               sub: user.id,
@@ -227,9 +230,10 @@ export async function lookupOfficerSession(request: Request): Promise<AuthLookup
       try {
         const { data, error } = await getSupabaseAdmin().auth.getUser(bearer);
         const user = data?.user;
+        const isBanned = Boolean(user?.banned_until && Date.parse(user.banned_until) > Date.now());
         const isAdmin = user?.app_metadata?.role === "admin" || isAllowedAdminEmail(user?.email);
         const isOfficer = user?.app_metadata?.role === "officer" || isAllowedOfficerEmail(user?.email);
-        if (!error && user && (isAdmin || isOfficer)) {
+        if (!error && user && !isBanned && (isAdmin || isOfficer)) {
           return {
             session: {
               sub: user.id,

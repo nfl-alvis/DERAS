@@ -100,7 +100,7 @@ export default function NotFound() {
             Buka Radar
           </Link>
           <Link
-            href="/app"
+            href="/lapor"
             style={{
               display: "inline-flex",
               alignItems: "center",

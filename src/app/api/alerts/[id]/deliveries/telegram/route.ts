@@ -1,6 +1,6 @@
 import { json, serverError } from "@/lib/api";
 import { requireOfficer } from "@/lib/auth";
-import { checkRateLimit, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
+import { checkRateLimitAsync, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
 import { getRepository } from "@/lib/repository";
 import { deliverTelegramAlert } from "@/lib/telegram";
 
@@ -14,7 +14,7 @@ export async function POST(
   const auth = await requireOfficer(request, "mengirim ulang alert Telegram");
   if (!auth.ok) return auth.response;
 
-  const rate = checkRateLimit("telegram-retry", clientKeyFromRequest(request), { max: 10, windowMs: 10 * 60_000 });
+  const rate = await checkRateLimitAsync("telegram-retry", clientKeyFromRequest(request), { max: 10, windowMs: 10 * 60_000 });
   if (!rate.allowed) {
     return rateLimitResponse(
       `Terlalu banyak percobaan pengiriman Telegram. Coba lagi dalam ${rate.retryAfterSeconds} detik.`,

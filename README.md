@@ -6,7 +6,7 @@ DERAS memiliki satu backend, satu beranda sinematik, dan dua antarmuka operasion
 
 - **Beranda (`/`)**: cerita visual culvert beton, gril, dan aliran air berbasis WebGL dengan kamera mengikuti scroll, adaptasi mode hemat data (`Save-Data` / `2g`), dan fallback statis reduced-motion.
 - **DERAS Radar (`/dashboard`)**: command center gelap untuk relawan/RT/RW dengan login petugas, peta risiko (layer `Gelap` / `Jalan` / `Satelit` dengan fallback otomatis ke OSM), pembaruan prakiraan BMKG per zona, CRUD zona pemantauan (`radius_meters` dinamis), antrean moderasi laporan `Perlu tinjauan`, audit perubahan status, ekspor CSV/GeoJSON, paginasi, dan kontrol simulasi.
-- **DERAS Lapor (`/app`)**: antarmuka mobile-first untuk warga dengan kamera/galeri, kompresi foto otomatis di perangkat, auto-GPS atau pin manual, draf offline lokal IndexedDB (thumbnail, timestamp, edit ulang ke formulir, kirim ulang), riwayat perangkat, dan notifikasi perubahan status saat tab aktif.
+- **DERAS Lapor (`/lapor`)**: halaman pelaporan warga responsif (layout 2 kolom + drag-and-drop file di laptop/desktop, serta tampilan touch-friendly mobile dengan bottom nav). Mendukung kamera/galeri, kompresi foto otomatis di perangkat, auto-GPS atau pin manual, draf offline lokal IndexedDB (thumbnail, timestamp, edit ulang ke formulir, kirim ulang), riwayat perangkat, dan notifikasi perubahan status saat tab aktif. Alamat lama `/app` otomatis diarahkan permanen (`308`) ke `/lapor`.
 - **DERAS Admin (subdomain `admin.*`, lokal `http://admin.localhost:3000` atau fallback `/admin`)**: konsol admin terpisah melalui Next.js 16 [proxy.ts](src/proxy.ts) untuk manajemen akun petugas (`petugas`/`admin`, aktif/nonaktif, reset kata sandi scrypt atau Supabase Auth), ringkasan integrasi, pengaturan operasional, dan log audit. Lihat [docs/adr-admin-subdomain.md](docs/adr-admin-subdomain.md).
 
 ## Menjalankan tanpa API key
@@ -19,7 +19,7 @@ Copy-Item .env.example .env.local
 npm run dev
 ```
 
-Buka `http://localhost:3000/`, `http://localhost:3000/dashboard`, dan `http://localhost:3000/app`.
+Buka `http://localhost:3000/`, `http://localhost:3000/dashboard`, dan `http://localhost:3000/lapor`.
 
 Tanpa kredensial, server memakai repository JSON lokal di `.data/` dengan enam zona demo Kota Malang. Di development lokal (ketika `OFFICER_API_KEY` dan Supabase kosong), mode login petugas demo tersedia sehingga alur login/logout dan nama aktor pada `status_history` langsung bisa diuji.
 
@@ -38,7 +38,8 @@ Tanpa kredensial, server memakai repository JSON lokal di `.data/` dengan enam z
   - `GET /api/weather/bmkg` & `POST /api/weather/refresh`: prakiraan BMKG dengan `BMKG_CACHE_MINUTES`, rate limit, dan proteksi petugas pada refresh.
   - `POST /api/alerts/[id]/deliveries/telegram`: retry Telegram idempoten dengan pemulihan lock `pending` basi (>2 menit), rate limit, dan proteksi petugas.
 - **Ekspor & Skala**: paginasi bertahap di feed laporan dan riwayat alert, plus ekspor CSV (aman dari formula injection) dan GeoJSON.
-- **SEO & Offline**: `robots.ts`, `sitemap.ts`, gambar OpenGraph/Twitter (`drainage-poster.jpg`), `not-found.tsx`, `error.tsx`, dan registrasi service worker terfokus pada `scope: "/app"`.
+- **Versi Aplikasi (PWA & Android Capacitor)**: manifest `start_url: "/lapor"`, `scope: "/"`, dua shortcut (`Lapor Drainase` dan `Buka Radar`), service worker `/sw.js` yang mengecualikan `/api/*` dan `/admin*`, serta pembungkus Android Capacitor yang membuka URL `/lapor` yang sama. Lihat [docs/mobile-apk.md](docs/mobile-apk.md).
+- **SEO & Offline**: `robots.ts`, `sitemap.ts`, gambar OpenGraph/Twitter (`drainage-poster.jpg`), `not-found.tsx`, `error.tsx`, dan halaman offline `/lapor/offline`.
 
 Dokumentasi arsitektur & batas kepercayaan ada di [docs/security-and-architecture.md](docs/security-and-architecture.md).
 
@@ -59,6 +60,7 @@ Salin [.env.example](.env.example) ke `.env.local`. Variabel produksi utama:
 - `DEMO_SIMULATION_KEY`: kunci endpoint simulasi hujan ekstrem.
 - `ALLOW_UNAUTHENTICATED_DEMO=false`: biarkan `false` di produksi nyata agar *fail-closed* aktif.
 - `REPORT_RATE_LIMIT_MAX=15`, `BMKG_CACHE_MINUTES=15`, `BMKG_TIMEOUT_MS=8000`.
+- `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`: opsional untuk rate limit terdistribusi multi-instance (fallback otomatis ke in-memory jika kosong).
 - `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`: opsional dan hanya server-side.
 
 ## Validasi
@@ -80,6 +82,6 @@ $env:PLAYWRIGHT_PORT="3022"; $env:DERAS_TEST_DATA_DIR=".data-e2e-mobile"; npx pl
 
 ## Batas Demo & Langkah Produksi Lanjut
 
-- Rate limiter bawaan masih in-memory (untuk serverless/multi-instance tambahkan Redis/Upstash).
+- Rate limiter memakai in-memory jika `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` tidak diisi (isi pada deployment serverless/multi-instance).
 - Notifikasi alert dan perubahan status berjalan via polling saat tab terlihat (bukan Web Push VAPID / FCM background push).
 - `npm run test:db` memerlukan Docker Desktop aktif; kredensial live Supabase/Gemini/BMKG/Telegram dan uji FPS fisik ponsel dijalankan di lingkungan dengan akses layanan dan perangkat nyata.

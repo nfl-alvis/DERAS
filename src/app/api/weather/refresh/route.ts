@@ -1,6 +1,6 @@
 import { json, serverError } from "@/lib/api";
 import { requireOfficer } from "@/lib/auth";
-import { checkRateLimit, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
+import { checkRateLimitAsync, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
 import { getRepository } from "@/lib/repository";
 import { InputValidationError, parseAdm4 } from "@/lib/validation";
 import { getBmkgWeather } from "@/lib/weather";
@@ -13,7 +13,7 @@ export async function POST(request: Request): Promise<Response> {
   const auth = await requireOfficer(request, "memperbarui prakiraan cuaca BMKG");
   if (!auth.ok) return auth.response;
 
-  const rate = checkRateLimit("weather-refresh", clientKeyFromRequest(request), { max: 12, windowMs: 10 * 60_000 });
+  const rate = await checkRateLimitAsync("weather-refresh", clientKeyFromRequest(request), { max: 12, windowMs: 10 * 60_000 });
   if (!rate.allowed) {
     return rateLimitResponse(
       `Terlalu sering memperbarui cuaca BMKG. Coba lagi dalam ${rate.retryAfterSeconds} detik.`,

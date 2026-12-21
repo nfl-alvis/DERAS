@@ -40,30 +40,42 @@ type ReportFormProps = {
   geolocation: ReturnType<typeof useGeolocation>;
   online: boolean;
   initialDraft?: OfflineReportDraft | null;
-  onDraftLoaded?: () => void;
   onSaved: (id: string) => void;
   onDraftSaved?: () => void;
+  onResetForm: () => void;
   onHistory: () => void;
 };
 
 type SubmitPhase = "idle" | "uploading" | "verifying";
 type FieldName = "photo" | "location" | "description";
 
+function draftToFile(draft: OfflineReportDraft | null | undefined): File | null {
+  if (!draft) return null;
+  return new File(
+    [draft.blob],
+    draft.name || "draf-laporan.jpg",
+    { type: draft.type || draft.blob.type || "image/jpeg" },
+  );
+}
+
 export function ReportForm({
   geolocation,
   online,
   initialDraft,
-  onDraftLoaded,
   onSaved,
   onDraftSaved,
+  onResetForm,
   onHistory,
 }: ReportFormProps) {
   const { coordinates, status: locationStatus, error: locationError, requestLocation, setManualLocation } = geolocation;
-  const [photo, setPhoto] = useState<File | null>(null);
-  const [compressionNote, setCompressionNote] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<File | null>(() => draftToFile(initialDraft));
+  const [compressionNote, setCompressionNote] = useState<string | null>(() =>
+    initialDraft ? "Foto dimuat dari draf offline." : null,
+  );
   const [compressing, setCompressing] = useState(false);
-  const [description, setDescription] = useState("");
-  const [reporterName, setReporterName] = useState("");
+  const [dragActive, setDragActive] = useState(false);
+  const [description, setDescription] = useState(() => initialDraft?.description ?? "");
+  const [reporterName, setReporterName] = useState(() => initialDraft?.reporterName ?? "");
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [touched, setTouched] = useState<Set<FieldName>>(new Set());
   const [submitPhase, setSubmitPhase] = useState<SubmitPhase>("idle");
@@ -71,11 +83,12 @@ export function ReportForm({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [networkFailure, setNetworkFailure] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
-  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+  const [draftNotice, setDraftNotice] = useState<string | null>(() =>
+    initialDraft ? "Draf dimuat ke formulir. Periksa kembali lalu kirim atau simpan ulang." : null,
+  );
   const [result, setResult] = useState<ReportResponse | null>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
-  const loadedDraftIdRef = useRef<string | null>(null);
 
   const preview = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
 
@@ -84,27 +97,6 @@ export function ReportForm({
       if (preview) URL.revokeObjectURL(preview);
     };
   }, [preview]);
-
-  useEffect(() => {
-    if (!initialDraft || loadedDraftIdRef.current === initialDraft.id) return;
-    loadedDraftIdRef.current = initialDraft.id;
-    const restoredFile = new File(
-      [initialDraft.blob],
-      initialDraft.name || "draf-laporan.jpg",
-      { type: initialDraft.type || initialDraft.blob.type || "image/jpeg" },
-    );
-    queueMicrotask(() => {
-      setPhoto(restoredFile);
-      setCompressionNote("Foto dimuat dari draf offline.");
-      setDescription(initialDraft.description);
-      setReporterName(initialDraft.reporterName);
-      setManualLocation(initialDraft.lat, initialDraft.lng);
-      setSubmitError(null);
-      setDraftNotice("Draf dimuat ke formulir. Periksa kembali lalu kirim atau simpan ulang.");
-      setResult(null);
-      onDraftLoaded?.();
-    });
-  }, [initialDraft, onDraftLoaded, setManualLocation]);
 
   useEffect(() => {
     if (result) {
@@ -175,17 +167,7 @@ export function ReportForm({
   };
 
   const resetForm = () => {
-    clearPhoto();
-    setDescription("");
-    setTouched(new Set());
-    setSubmitError(null);
-    setNetworkFailure(false);
-    setDraftNotice(null);
-    setResult(null);
-    setSubmitPhase("idle");
-    setUploadProgress(0);
-    loadedDraftIdRef.current = null;
-    requestLocation();
+    onResetForm();
   };
 
   const handleSaveDraft = async () => {
@@ -276,132 +258,148 @@ export function ReportForm({
         <p><strong>Verifikasi langsung setelah unggah.</strong> Jika AI visual tidak tersedia, mode fallback lokal menilai deskripsi dan ditandai dengan jelas.</p>
       </div>
 
-      <section className="lapor-form-section" aria-labelledby="foto-heading">
-        <div className="lapor-section-heading">
-          <span className="lapor-step">1</span>
-          <div><p className="lapor-eyebrow">Bukti visual</p><h2 id="foto-heading">Foto kondisi saat ini</h2></div>
-          {photo ? <span className="lapor-complete"><Check size={17} aria-label="Selesai" /></span> : null}
-        </div>
+      <div className="lapor-form-column-main">
+        <section
+          className={`lapor-form-section${dragActive ? " lapor-drop-active" : ""}`}
+          aria-labelledby="foto-heading"
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (!busy) setDragActive(true);
+          }}
+          onDragLeave={() => setDragActive(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragActive(false);
+            if (!busy) void choosePhoto(event.dataTransfer.files?.[0]);
+          }}
+        >
+          <div className="lapor-section-heading">
+            <span className="lapor-step">1</span>
+            <div><p className="lapor-eyebrow">Bukti visual</p><h2 id="foto-heading">Foto kondisi saat ini</h2></div>
+            {photo ? <span className="lapor-complete"><Check size={17} aria-label="Selesai" /></span> : null}
+          </div>
 
-        {preview && photo ? (
-          <div className="lapor-photo-preview">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={preview} alt="Pratinjau foto laporan yang akan dikirim" />
-            <div className="lapor-photo-meta">
-              <span><FileImage size={16} aria-hidden="true" /> {formatFileSize(photo.size)}{compressionNote ? ` · ${compressionNote}` : ""}</span>
-              <button type="button" onClick={clearPhoto} disabled={busy} aria-label="Hapus foto"><Trash2 size={18} /> Hapus</button>
+          {preview && photo ? (
+            <div className="lapor-photo-preview">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={preview} alt="Pratinjau foto laporan yang akan dikirim" />
+              <div className="lapor-photo-meta">
+                <span><FileImage size={16} aria-hidden="true" /> {formatFileSize(photo.size)}{compressionNote ? ` · ${compressionNote}` : ""}</span>
+                <button type="button" onClick={clearPhoto} disabled={busy} aria-label="Hapus foto"><Trash2 size={18} /> Hapus</button>
+              </div>
             </div>
-          </div>
-        ) : (
-          <div className="lapor-photo-actions">
-            <button className="lapor-capture-primary" type="button" onClick={() => cameraInput.current?.click()} disabled={busy}>
-              <Camera size={25} aria-hidden="true" /><span><strong>{compressing ? "Mengompresi..." : "Ambil foto"}</strong><small>Gunakan kamera belakang</small></span>
+          ) : (
+            <div className="lapor-photo-actions">
+              <button className="lapor-capture-primary" type="button" onClick={() => cameraInput.current?.click()} disabled={busy}>
+                <Camera size={25} aria-hidden="true" /><span><strong>{compressing ? "Mengompresi..." : "Ambil foto"}</strong><small>Kamera perangkat atau webcam</small></span>
+              </button>
+              <button className="lapor-capture-secondary" type="button" onClick={() => galleryInput.current?.click()} disabled={busy}>
+                <ImagePlus size={22} aria-hidden="true" /><span>Pilih dari galeri</span>
+              </button>
+            </div>
+          )}
+          {preview && photo ? (
+            <button className="lapor-text-button" type="button" onClick={() => cameraInput.current?.click()} disabled={busy}>
+              <Camera size={17} aria-hidden="true" /> Ganti foto
             </button>
-            <button className="lapor-capture-secondary" type="button" onClick={() => galleryInput.current?.click()} disabled={busy}>
-              <ImagePlus size={22} aria-hidden="true" /><span>Pilih dari galeri</span>
-            </button>
-          </div>
-        )}
-        {preview && photo ? (
-          <button className="lapor-text-button" type="button" onClick={() => cameraInput.current?.click()} disabled={busy}>
-            <Camera size={17} aria-hidden="true" /> Ganti foto
-          </button>
-        ) : null}
-        <input
-          ref={cameraInput}
-          className="lapor-visually-hidden"
-          type="file"
-          accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-          capture="environment"
-          onChange={(event) => void choosePhoto(event.target.files?.[0])}
-          tabIndex={-1}
-          aria-label="Ambil foto dengan kamera belakang"
-        />
-        <input
-          ref={galleryInput}
-          className="lapor-visually-hidden"
-          type="file"
-          accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-          onChange={(event) => void choosePhoto(event.target.files?.[0])}
-          tabIndex={-1}
-          aria-label="Pilih foto dari galeri"
-        />
-        <p className="lapor-field-help">JPEG, PNG, atau WebP · otomatis diperkecil di perangkat agar ringan diunggah. Hindari wajah dan data pribadi.</p>
-        {visibleError("photo") ? <p className="lapor-field-error" role="alert">{visibleError("photo")}</p> : null}
-      </section>
-
-      <section className="lapor-form-section" aria-labelledby="lokasi-heading">
-        <div className="lapor-section-heading">
-          <span className="lapor-step">2</span>
-          <div><p className="lapor-eyebrow">Titik kejadian</p><h2 id="lokasi-heading">Konfirmasi lokasi</h2></div>
-          {coordinates && !errors.location ? <span className="lapor-complete"><Check size={17} aria-label="Selesai" /></span> : null}
-        </div>
-
-        <div className={`lapor-location-status lapor-location-${locationStatus}`} aria-live="polite">
-          {locationStatus === "locating" ? <LoaderCircle className="lapor-spin" size={21} aria-hidden="true" /> : <MapPin size={21} aria-hidden="true" />}
-          <div>
-            <strong>{locationStatus === "locating" ? "Mencari GPS..." : coordinates ? coordinates.source === "gps" ? "Titik GPS ditemukan" : "Titik dipilih manual" : "Lokasi belum ditentukan"}</strong>
-            {coordinates ? (
-              <span>
-                {formatCoordinate(coordinates.lat)}, {formatCoordinate(coordinates.lng)}
-                {coordinates.accuracy !== null ? ` · akurasi ±${Math.round(coordinates.accuracy)} m` : " · tanpa akurasi GPS"}
-              </span>
-            ) : <span>GPS otomatis atau pilih pin pada peta.</span>}
-          </div>
-          <button type="button" onClick={requestLocation} disabled={busy || locationStatus === "locating"} aria-label="Cari ulang lokasi GPS">
-            <LocateFixed size={19} /><span>{coordinates ? "Ulangi" : "Cari GPS"}</span>
-          </button>
-        </div>
-        {coordinates?.source === "gps" && coordinates.accuracy !== null && coordinates.accuracy > 100 ? (
-          <p className="lapor-accuracy-warning"><Crosshair size={17} /> Akurasi GPS cukup rendah. Geser pin ke lokasi kejadian bila perlu.</p>
-        ) : null}
-        {locationError ? <p className="lapor-location-error">{locationError}</p> : null}
-        <LocationMap coordinates={coordinates} onChange={setManualLocation} />
-        {visibleError("location") ? <p className="lapor-field-error" role="alert">{visibleError("location")}</p> : null}
-      </section>
-
-      <section className="lapor-form-section" aria-labelledby="detail-heading">
-        <div className="lapor-section-heading">
-          <span className="lapor-step">3</span>
-          <div><p className="lapor-eyebrow">Detail singkat</p><h2 id="detail-heading">Ceritakan temuanmu</h2></div>
-          {description.trim().length >= 10 ? <span className="lapor-complete"><Check size={17} aria-label="Selesai" /></span> : null}
-        </div>
-        <label className="lapor-field-label" htmlFor="description">Deskripsi kejadian <span>Wajib</span></label>
-        <textarea
-          id="description"
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-          onBlur={() => markTouched("description")}
-          placeholder="Contoh: Sampah plastik menutup hampir seluruh saluran depan gang."
-          rows={4}
-          maxLength={1000}
-          disabled={busy}
-          aria-invalid={Boolean(visibleError("description"))}
-          aria-describedby="description-help description-error"
-        />
-        <div id="description-help" className="lapor-field-help lapor-character-row">
-          <span>Sebutkan hal yang terlihat, bukan dugaan penyebab.</span><span>{description.length}/1.000</span>
-        </div>
-        <p id="description-error" className="lapor-field-error" role="alert">{visibleError("description")}</p>
-
-        <label className="lapor-field-label" htmlFor="reporter-name">Nama pelapor <span className="lapor-optional">Opsional</span></label>
-        <div className="lapor-input-with-icon">
-          <UserRound size={19} aria-hidden="true" />
+          ) : null}
           <input
-            id="reporter-name"
-            type="text"
-            value={reporterName}
-            onChange={(event) => setReporterName(event.target.value)}
-            autoComplete="name"
-            maxLength={80}
-            placeholder="Nama atau inisial"
-            disabled={busy}
+            ref={cameraInput}
+            className="lapor-visually-hidden"
+            type="file"
+            accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+            capture="environment"
+            onChange={(event) => void choosePhoto(event.target.files?.[0])}
+            tabIndex={-1}
+            aria-label="Ambil foto dengan kamera belakang"
           />
-        </div>
-        <p className="lapor-field-help"><LockKeyhole size={14} /> Untuk privasi publik, nama pribadi disamarkan di peta umum.</p>
-      </section>
+          <input
+            ref={galleryInput}
+            className="lapor-visually-hidden"
+            type="file"
+            accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+            onChange={(event) => void choosePhoto(event.target.files?.[0])}
+            tabIndex={-1}
+            aria-label="Pilih foto dari galeri"
+          />
+          <p className="lapor-field-help">JPEG, PNG, atau WebP · seret &amp; jatuhkan file di desktop atau pakai kamera ponsel. Otomatis diperkecil di perangkat.</p>
+          {visibleError("photo") ? <p className="lapor-field-error" role="alert">{visibleError("photo")}</p> : null}
+        </section>
 
-      <div className="lapor-submit-dock">
+        <section className="lapor-form-section" aria-labelledby="detail-heading">
+          <div className="lapor-section-heading">
+            <span className="lapor-step">2</span>
+            <div><p className="lapor-eyebrow">Detail singkat</p><h2 id="detail-heading">Ceritakan temuanmu</h2></div>
+            {description.trim().length >= 10 ? <span className="lapor-complete"><Check size={17} aria-label="Selesai" /></span> : null}
+          </div>
+          <label className="lapor-field-label" htmlFor="description">Deskripsi kejadian <span>Wajib</span></label>
+          <textarea
+            id="description"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            onBlur={() => markTouched("description")}
+            placeholder="Contoh: Sampah plastik menutup hampir seluruh saluran depan gang."
+            rows={4}
+            maxLength={1000}
+            disabled={busy}
+            aria-invalid={Boolean(visibleError("description"))}
+            aria-describedby="description-help description-error"
+          />
+          <div id="description-help" className="lapor-field-help lapor-character-row">
+            <span>Sebutkan hal yang terlihat, bukan dugaan penyebab.</span><span>{description.length}/1.000</span>
+          </div>
+          <p id="description-error" className="lapor-field-error" role="alert">{visibleError("description")}</p>
+
+          <label className="lapor-field-label" htmlFor="reporter-name">Nama pelapor <span className="lapor-optional">Opsional</span></label>
+          <div className="lapor-input-with-icon">
+            <UserRound size={19} aria-hidden="true" />
+            <input
+              id="reporter-name"
+              type="text"
+              value={reporterName}
+              onChange={(event) => setReporterName(event.target.value)}
+              autoComplete="name"
+              maxLength={80}
+              placeholder="Nama atau inisial"
+              disabled={busy}
+            />
+          </div>
+          <p className="lapor-field-help"><LockKeyhole size={14} /> Untuk privasi publik, nama pribadi disamarkan di peta umum.</p>
+        </section>
+      </div>
+
+      <div className="lapor-form-column-side">
+        <section className="lapor-form-section" aria-labelledby="lokasi-heading">
+          <div className="lapor-section-heading">
+            <span className="lapor-step">3</span>
+            <div><p className="lapor-eyebrow">Titik kejadian</p><h2 id="lokasi-heading">Konfirmasi lokasi</h2></div>
+            {coordinates && !errors.location ? <span className="lapor-complete"><Check size={17} aria-label="Selesai" /></span> : null}
+          </div>
+
+          <div className={`lapor-location-status lapor-location-${locationStatus}`} aria-live="polite">
+            {locationStatus === "locating" ? <LoaderCircle className="lapor-spin" size={21} aria-hidden="true" /> : <MapPin size={21} aria-hidden="true" />}
+            <div>
+              <strong>{locationStatus === "locating" ? "Mencari GPS..." : coordinates ? coordinates.source === "gps" ? "Titik GPS ditemukan" : "Titik dipilih manual" : "Lokasi belum ditentukan"}</strong>
+              {coordinates ? (
+                <span>
+                  {formatCoordinate(coordinates.lat)}, {formatCoordinate(coordinates.lng)}
+                  {coordinates.accuracy !== null ? ` · akurasi ±${Math.round(coordinates.accuracy)} m` : " · tanpa akurasi GPS"}
+                </span>
+              ) : <span>GPS otomatis atau pilih pin pada peta.</span>}
+            </div>
+            <button type="button" onClick={requestLocation} disabled={busy || locationStatus === "locating"} aria-label="Cari ulang lokasi GPS">
+              <LocateFixed size={19} /><span>{coordinates ? "Ulangi" : "Cari GPS"}</span>
+            </button>
+          </div>
+          {coordinates?.source === "gps" && coordinates.accuracy !== null && coordinates.accuracy > 100 ? (
+            <p className="lapor-accuracy-warning"><Crosshair size={17} /> Akurasi GPS cukup rendah. Geser pin ke lokasi kejadian bila perlu.</p>
+          ) : null}
+          {locationError ? <p className="lapor-location-error">{locationError}</p> : null}
+          <LocationMap coordinates={coordinates} onChange={setManualLocation} />
+          {visibleError("location") ? <p className="lapor-field-error" role="alert">{visibleError("location")}</p> : null}
+        </section>
+
+        <div className="lapor-submit-dock">
         {draftNotice ? <div className="lapor-draft-feedback" role="status"><strong>Draf lokal tersimpan</strong><p>{draftNotice}</p></div> : null}
         {submitError ? <div className="lapor-submit-error" role="alert"><strong>Laporan belum terkirim</strong><p>{submitError}</p></div> : null}
         {busy ? (
@@ -435,6 +433,7 @@ export function ReportForm({
             ? "Pengiriman membutuhkan internet. Jangan tutup halaman hingga hasil verifikasi muncul."
             : "Tanpa koneksi, draf disimpan di perangkat ini dan dapat dikirim ulang saat kembali online."}
         </p>
+      </div>
       </div>
     </form>
   );

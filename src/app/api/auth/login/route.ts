@@ -11,7 +11,7 @@ import {
   isSameOriginRequest,
   safeSecretEqual,
 } from "@/lib/auth";
-import { checkRateLimit, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
+import { checkRateLimitAsync, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
 import { getRepository } from "@/lib/repository";
 import { validSupabaseEnvironment } from "@/lib/repository/supabase";
 
@@ -29,7 +29,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!isSameOriginRequest(request)) {
     return json({ error: "Permintaan lintas asal ditolak." }, 403);
   }
-  const rate = checkRateLimit("auth-login", clientKeyFromRequest(request), { max: 12, windowMs: 10 * 60_000 });
+  const rate = await checkRateLimitAsync("auth-login", clientKeyFromRequest(request), { max: 12, windowMs: 10 * 60_000 });
   if (!rate.allowed) {
     return rateLimitResponse(
       `Terlalu banyak percobaan masuk. Coba lagi dalam ${rate.retryAfterSeconds} detik.`,

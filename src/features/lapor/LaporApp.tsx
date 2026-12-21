@@ -91,6 +91,7 @@ export function LaporApp() {
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<OfflineReportDraft[]>([]);
   const [editingDraft, setEditingDraft] = useState<OfflineReportDraft | null>(null);
+  const [formSessionKey, setFormSessionKey] = useState(0);
   const [draftBusyId, setDraftBusyId] = useState<string | null>(null);
   const [draftFeedback, setDraftFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const snapshotRequest = useRef(0);
@@ -118,6 +119,29 @@ export function LaporApp() {
     }
   }, []);
 
+  const syncOwnStatusChanges = useCallback((reports: Report[], ids: string[]) => {
+    const previous = readStatusMap();
+    const nextMap: Record<string, string> = { ...previous };
+    const canNotify = typeof Notification !== "undefined" && Notification.permission === "granted";
+
+    for (const report of reports) {
+      if (!ids.includes(report.id)) continue;
+      const oldStatus = previous[report.id];
+      if (oldStatus && oldStatus !== report.status && canNotify) {
+        try {
+          new Notification("Pembaruan status laporan DERAS", {
+            body: `Laporan "${report.description.slice(0, 60)}" berubah dari ${oldStatus} menjadi ${report.status}.`,
+            tag: `deras-status-${report.id}-${report.status}`,
+          });
+        } catch {
+          // Sebagian peramban seluler membatasi konstruktor Notification tanpa SW.
+        }
+      }
+      nextMap[report.id] = report.status;
+    }
+    writeStatusMap(nextMap);
+  }, []);
+
   const refreshHistory = useCallback(async () => {
     const ids = readOwnIds();
     if (ids.length === 0) {
@@ -132,6 +156,7 @@ export function LaporApp() {
     try {
       const reports = await fetchOwnReports();
       if (historyRequest.current !== requestId) return;
+      syncOwnStatusChanges(reports, ids);
       const owned = reports.filter((report) => ids.includes(report.id));
       owned.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
       setHistoryReports(owned);
@@ -142,7 +167,7 @@ export function LaporApp() {
     } finally {
       if (historyRequest.current === requestId) setHistoryLoading(false);
     }
-  }, []);
+  }, [syncOwnStatusChanges]);
 
   const refreshDrafts = useCallback(async () => {
     const items = await listDrafts();
@@ -154,30 +179,11 @@ export function LaporApp() {
     if (ids.length === 0 || !navigator.onLine) return;
     try {
       const reports = await fetchOwnReports();
-      const previous = readStatusMap();
-      const nextMap: Record<string, string> = { ...previous };
-      const canNotify = typeof Notification !== "undefined" && Notification.permission === "granted";
-
-      for (const report of reports) {
-        if (!ids.includes(report.id)) continue;
-        const oldStatus = previous[report.id];
-        if (oldStatus && oldStatus !== report.status && canNotify) {
-          try {
-            new Notification("Pembaruan status laporan DERAS", {
-              body: `Laporan "${report.description.slice(0, 60)}" berubah dari ${oldStatus} menjadi ${report.status}.`,
-              tag: `deras-status-${report.id}-${report.status}`,
-            });
-          } catch {
-            // Sebagian peramban seluler membatasi konstruktor Notification tanpa SW.
-          }
-        }
-        nextMap[report.id] = report.status;
-      }
-      writeStatusMap(nextMap);
+      syncOwnStatusChanges(reports, ids);
     } catch {
       // Lewati kegagalan sementara saat polling status.
     }
-  }, []);
+  }, [syncOwnStatusChanges]);
 
   useEffect(() => {
     const onOnline = () => {
@@ -276,16 +282,43 @@ export function LaporApp() {
     window.setTimeout(() => document.getElementById("notification-heading")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }), 50);
   };
 
+  const loadDraftIntoForm = (draft: OfflineReportDraft) => {
+    geolocation.setManualLocation(draft.lat, draft.lng);
+    setEditingDraft(draft);
+    setFormSessionKey((value) => value + 1);
+    setTab("lapor");
+  };
+
+  const resetFormSession = () => {
+    setEditingDraft(null);
+    setFormSessionKey((value) => value + 1);
+    geolocation.requestLocation();
+  };
+
   const currentContent = tabContent[tab];
   return (
     <div className="lapor-shell">
       <header className={`lapor-header lapor-header-${tab}`}>
         <div className="lapor-topbar">
-          <button className="lapor-brand" type="button" onClick={() => selectTab("beranda")} aria-label="DERAS Lapor, kembali ke Beranda">
-            <span className="lapor-brand-mark"><Waves size={25} strokeWidth={2.4} /></span>
-            <span><strong>DERAS</strong><small>LAPOR</small></span>
-          </button>
+          <div className="lapor-brand-cluster">
+            <Link className="lapor-brand" href="/" aria-label="DERAS, kembali ke beranda utama">
+              <span className="lapor-brand-mark"><Waves size={25} strokeWidth={2.4} /></span>
+              <span><strong>DERAS</strong><small>LAPOR</small></span>
+            </Link>
+            <nav className="lapor-desktop-tabs" aria-label="Tab DERAS Lapor">
+              <button type="button" className={tab === "beranda" ? "lapor-desktop-tab-active" : ""} onClick={() => selectTab("beranda")} aria-current={tab === "beranda" ? "page" : undefined}>
+                <Home size={16} aria-hidden="true" /><span>Ringkasan</span>
+              </button>
+              <button type="button" className={tab === "lapor" ? "lapor-desktop-tab-active" : ""} onClick={() => selectTab("lapor")} aria-current={tab === "lapor" ? "page" : undefined}>
+                <Camera size={16} aria-hidden="true" /><span>Buat Laporan</span>
+              </button>
+              <button type="button" className={tab === "riwayat" ? "lapor-desktop-tab-active" : ""} onClick={() => selectTab("riwayat")} aria-current={tab === "riwayat" ? "page" : undefined}>
+                <FileClock size={16} aria-hidden="true" /><span>Riwayat{historyReports.length > 0 ? ` (${historyReports.length})` : ""}</span>
+              </button>
+            </nav>
+          </div>
           <div className="lapor-header-actions">
+            <Link className="lapor-home-link" href="/">Beranda</Link>
             <Link className="lapor-radar-link" href="/dashboard" aria-label="Buka peta Radar DERAS"><Radar size={20} /><span>Radar</span></Link>
             <button className="lapor-bell-button" type="button" onClick={openNotifications} aria-label="Pengaturan notifikasi"><Bell size={20} /></button>
           </div>
@@ -328,7 +361,7 @@ export function LaporApp() {
                       </small>
                     </div>
                     <div className="lapor-draft-actions">
-                      <button type="button" onClick={() => setEditingDraft(draft)} disabled={draftBusyId !== null} aria-label="Muat draf ke formulir">
+                      <button type="button" onClick={() => loadDraftIntoForm(draft)} disabled={draftBusyId !== null} aria-label="Muat draf ke formulir">
                         <PencilLine size={15} aria-hidden="true" />
                       </button>
                       <button type="button" onClick={() => void retryDraft(draft)} disabled={!online || draftBusyId !== null}>
@@ -345,12 +378,13 @@ export function LaporApp() {
             </div>
           ) : null}
           <ReportForm
+            key={editingDraft ? `draft-${editingDraft.id}-${formSessionKey}` : `new-${formSessionKey}`}
             geolocation={geolocation}
             online={online}
             initialDraft={editingDraft}
-            onDraftLoaded={() => setEditingDraft(null)}
             onSaved={saveReportId}
             onDraftSaved={() => void refreshDrafts()}
+            onResetForm={resetFormSession}
             onHistory={() => selectTab("riwayat")}
           />
         </section>

@@ -17,12 +17,14 @@ Setiap temuan keamanan dipetakan ke batas kepercayaan konkret dan dampak yang da
 | Ekspor CSV -> Spreadsheet | Data warga -> File `.csv` petugas | Risiko CSV formula injection (CWE-1236) | `escapeCsvCell()` di `src/features/radar/export-data.ts` menetralkan awalan `=`, `+`, `-`, `@` |
 | Crash proses -> Retry Telegram | Lock `pending` -> Pengiriman alert | Baris `pending` dapat macet permanen | `claimTelegramDelivery()` mengambil alih kembali lock `pending` yang berusia >2 menit |
 | Gangguan BMKG -> Skor Risiko | Fallback cuaca -> Alert SIAGA | Sintesis hujan sedang dapat memicu SIAGA palsu | `fallbackReading()` mempertahankan bacaan terakhir yang dilabeli fallback atau `rain_score = 1` netral |
+| Service Worker -> Cache & Redirect | Respons API/Admin -> Cache browser / notifikasi | Risiko menyimpan data privat atau open redirect notifikasi | `public/sw.js` v3 menolak cache `/api/*`, `/admin*`, `set-cookie`, `no-store`/`private`, dan membatasi target `notificationclick` ke path same-origin (`/lapor`, `/dashboard`) |
+| Rute lama `/app` -> `/lapor` | Bookmark lama / QR -> 404 | Halaman `/app` terhapus | Redirect permanen `308` internal statis di `next.config.ts` (tanpa parameter eksternal / open redirect) |
 
 ## 2. Modul Inti (Seams & Module Secrets)
 
-- **`src/lib/auth.ts`**: menyembunyikan signing HMAC cookie sesi `deras_officer_session`, perbandingan secret timing-safe (`safeSecretEqual`), verifikasi Bearer token Supabase Auth, cek allowlist email petugas (`OFFICER_EMAILS`), proteksi CSRF same-origin, dan kebijakan fail-closed produksi. Route API hanya memanggil `requireOfficer()`, `lookupOfficerSession()`, atau `requireDemoOrOfficer()`.
+- **`src/lib/auth.ts`**: menyembunyikan signing HMAC cookie sesi `deras_officer_session` dan `deras_admin_session`, perbandingan secret timing-safe (`safeSecretEqual`), verifikasi Bearer token Supabase Auth (termasuk penolakan akun banned dan kebijakan fail-closed `isAllowedOfficerEmail` di produksi), cek allowlist email petugas (`OFFICER_EMAILS`) dan admin (`ADMIN_EMAILS`), proteksi CSRF same-origin, dan kebijakan fail-closed produksi. Route API hanya memanggil `requireOfficer()`, `requireAdmin()`, `lookupOfficerSession()`, atau `requireDemoOrOfficer()`.
 - **`src/lib/privacy.ts`**: satu titik proyeksi data pelapor berdasarkan status otorisasi (`redactReporterName`, `projectReportsForViewer`).
-- **`src/lib/rate-limit.ts`**: pembatasan laju ber-namespace (`reports`, `auth-login`, `weather-refresh`, `telegram-retry`, `bmkg-read`). Implementasi in-memory cocok untuk satu node; untuk multi-instance/serverless produksi, sambungkan adapter terdistribusi (Redis/Upstash).
+- **`src/lib/rate-limit.ts`**: pembatasan laju ber-namespace (`reports`, `auth-login`, `admin-login`, `weather-refresh`, `telegram-retry`, `bmkg-read`) dengan dukungan opsional **Upstash Redis REST** (`UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`) untuk deployment multi-instance/serverless serta fallback otomatis ke in-memory saat env Redis kosong atau timeout.
 - **`src/lib/repository/types.ts`**: kontrak domain tunggal yang diimplementasikan setara oleh `LocalRepository` dan `SupabaseRepository` (termasuk `listReviewReports`, `moderateReport`, `deleteReport`, `updateZone`, `deleteZone`).
 - **`src/lib/risk.ts`**: rumus geografis tunggal dengan `effectiveZoneRadius(zone)` agar radius kustom zona selalu konsisten di backend lokal, SQL PostGIS, dan tampilan peta.
 - **`src/features/radar/export-data.ts`**: formatter murni CSV (anti formula injection) dan GeoJSON.
@@ -45,6 +47,6 @@ Tindak lanjut petugas (status verified):
 
 ## 4. Batas Saat Ini (Transparansi)
 
-- Rate limiter bawaan masih in-memory; restart server mereset hitungan.
+- Rate limiter memakai in-memory jika `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` tidak diset; aktifkan Upstash Redis pada deployment multi-instance/serverless.
 - Notifikasi browser & perubahan status berjalan lewat polling saat tab terbuka (belum memakai Web Push VAPID / FCM background push).
 - Verifikasi Docker PostGIS (`npm run test:db`), kredensial live Supabase/Gemini/BMKG/Telegram, dan uji FPS fisik ponsel harus dijalankan pada lingkungan dengan layanan dan perangkat tersebut.

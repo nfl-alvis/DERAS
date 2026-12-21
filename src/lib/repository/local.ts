@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type {
   AdminAuditEntry,
@@ -66,11 +67,19 @@ function extensionForMimeFromPath(filePath: string): string | null {
   return null;
 }
 
+export function defaultLocalDataDirectory(): string {
+  if (process.env.DERAS_DATA_DIR?.trim()) return process.env.DERAS_DATA_DIR.trim();
+  if (process.env.VERCEL === "1" || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join(os.tmpdir(), "deras-data");
+  }
+  return path.join(process.cwd(), ".data");
+}
+
 /** Atomic JSON writes and an inter-process lock keep concurrent demo instances safe. */
 export class LocalRepository implements DerasRepository {
   readonly mode = "local" as const;
 
-  constructor(public readonly dataDirectory = process.env.DERAS_DATA_DIR || path.join(process.cwd(), ".data")) {}
+  constructor(public readonly dataDirectory = defaultLocalDataDirectory()) {}
 
   private get statePath() { return path.join(this.dataDirectory, "state.json"); }
   private get lockPath() { return path.join(this.dataDirectory, LOCK_DIRECTORY); }

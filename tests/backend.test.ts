@@ -8,10 +8,10 @@ import { calculateZoneRisk, reportRiskWeight, statusForRisk } from "../src/lib/r
 import { localFallbackVerification, parseGeminiVerification } from "../src/lib/verification";
 import { MAX_REPORT_IMAGE_BYTES, validateImage } from "../src/lib/validation";
 import { clearWeatherCacheForTest, getBmkgWeather, selectNextThreeHourForecast } from "../src/lib/weather";
-import { LocalRepository } from "../src/lib/repository/local";
+import { defaultLocalDataDirectory, LocalRepository } from "../src/lib/repository/local";
 import { normalizeSupabaseReportRow } from "../src/lib/repository/supabase";
-import { checkRateLimit, checkReportRateLimit, resetRateLimitsForTest } from "../src/lib/rate-limit";
-import { createOfficerSessionToken, isSameOriginRequest, requireAdmin, OFFICER_COOKIE_NAME, verifyOfficerSessionToken } from "../src/lib/auth";
+import { checkRateLimit, checkRateLimitAsync, checkReportRateLimit, resetRateLimitsForTest } from "../src/lib/rate-limit";
+import { createOfficerSessionToken, isAllowedOfficerEmail, isSameOriginRequest, requireAdmin, OFFICER_COOKIE_NAME, verifyOfficerSessionToken } from "../src/lib/auth";
 import { hashPassword, verifyPassword } from "../src/lib/passwords";
 import { isAdminHost, resolveAdminSubdomainOrigin } from "../src/lib/admin-host";
 import { redactReporterName, projectReportForViewer } from "../src/lib/privacy";
@@ -735,4 +735,111 @@ test("admin auth boundary: rejects petugas-only session with 403 and fails close
   );
   assert.equal(res503.ok, false);
   if (!res503.ok) assert.equal(res503.response.status, 503);
+});
+
+test("RBAC fail-closed: isAllowedOfficerEmail rejects unlisted emails when OFFICER_EMAILS is empty in production", () => {
+  const prevEnv = process.env.NODE_ENV;
+  const prevAllow = process.env.ALLOW_UNAUTHENTICATED_DEMO;
+  const prevOfficerEmails = process.env.OFFICER_EMAILS;
+  const prevAdminEmails = process.env.ADMIN_EMAILS;
+  try {
+    Object.assign(process.env, { NODE_ENV: "production" });
+    delete process.env.ALLOW_UNAUTHENTICATED_DEMO;
+    delete process.env.OFFICER_EMAILS;
+    process.env.ADMIN_EMAILS = "admin@deras.id";
+
+    assert.equal(isAllowedOfficerEmail("random@gmail.com"), false);
+    assert.equal(isAllowedOfficerEmail(undefined), false);
+    assert.equal(isAllowedOfficerEmail("admin@deras.id"), true);
+
+    process.env.OFFICER_EMAILS = "petugas@deras.id";
+    assert.equal(isAllowedOfficerEmail("petugas@deras.id"), true);
+    assert.equal(isAllowedOfficerEmail("other@deras.id"), false);
+
+    Object.assign(process.env, { NODE_ENV: "development" });
+    delete process.env.OFFICER_EMAILS;
+    assert.equal(isAllowedOfficerEmail("dev@deras.local"), true);
+    assert.equal(isAllowedOfficerEmail(undefined), false);
+  } finally {
+    Object.assign(process.env, { NODE_ENV: prevEnv });
+    if (prevAllow === undefined) delete process.env.ALLOW_UNAUTHENTICATED_DEMO;
+    else process.env.ALLOW_UNAUTHENTICATED_DEMO = prevAllow;
+    if (prevOfficerEmails === undefined) delete process.env.OFFICER_EMAILS;
+    else process.env.OFFICER_EMAILS = prevOfficerEmails;
+    if (prevAdminEmails === undefined) delete process.env.ADMIN_EMAILS;
+    else process.env.ADMIN_EMAILS = prevAdminEmails;
+  }
+});
+
+test("rate-limit async: falls back to in-memory without Upstash and uses Upstash REST pipeline when configured", async () => {
+  resetRateLimitsForTest();
+  const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const prevToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  try {
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    assert.equal((await checkRateLimitAsync("async-test", "ip-a", { max: 1, windowMs: 1000, now: 100 })).allowed, true);
+    assert.equal((await checkRateLimitAsync("async-test", "ip-a", { max: 1, windowMs: 1000, now: 200 })).allowed, false);
+
+    process.env.UPSTASH_REDIS_REST_URL = "https://redis.example.test/";
+    process.env.UPSTASH_REDIS_REST_TOKEN = "token-test";
+    const calls: string[] = [];
+    const okFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.endsWith("/pipeline")) {
+        return Response.json([{ result: 1 }, { result: -1 }]);
+      }
+      return Response.json({ result: 1 });
+    };
+    const first = await checkRateLimitAsync("reports", "1.2.3.4", { max: 2, windowMs: 60_000, fetchImplementation: okFetch });
+    assert.deepEqual(first, { allowed: true, remaining: 1, retryAfterSeconds: 0 });
+    assert.equal(calls.length, 2);
+    assert.match(calls[0], /^https:\/\/redis\.example\.test\/pipeline$/);
+    assert.match(calls[1], /\/pexpire\//);
+
+    const blockedFetch: typeof fetch = async () => Response.json([{ result: 3 }, { result: 45_000 }]);
+    const second = await checkRateLimitAsync("reports", "1.2.3.4", { max: 2, windowMs: 60_000, fetchImplementation: blockedFetch });
+    assert.deepEqual(second, { allowed: false, remaining: 0, retryAfterSeconds: 45 });
+
+    const errorFetch: typeof fetch = async () => { throw new Error("network down"); };
+    const fallback = await checkRateLimitAsync("async-fallback", "ip-b", { max: 1, windowMs: 1000, now: 500, fetchImplementation: errorFetch });
+    assert.equal(fallback.allowed, true);
+  } finally {
+    resetRateLimitsForTest();
+    if (prevUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+    else process.env.UPSTASH_REDIS_REST_URL = prevUrl;
+    if (prevToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    else process.env.UPSTASH_REDIS_REST_TOKEN = prevToken;
+  }
+});
+
+test("admin host origin ignores bare labels without dots", () => {
+  const prevHosts = process.env.ADMIN_SUBDOMAIN_HOSTS;
+  try {
+    process.env.ADMIN_SUBDOMAIN_HOSTS = "admin";
+    assert.equal(resolveAdminSubdomainOrigin("deras.id", "https:"), "https://admin.deras.id");
+    process.env.ADMIN_SUBDOMAIN_HOSTS = "ops.deras.id";
+    assert.equal(resolveAdminSubdomainOrigin("deras.id", "https:"), "https://ops.deras.id");
+  } finally {
+    if (prevHosts === undefined) delete process.env.ADMIN_SUBDOMAIN_HOSTS;
+    else process.env.ADMIN_SUBDOMAIN_HOSTS = prevHosts;
+  }
+});
+
+test("defaultLocalDataDirectory uses os.tmpdir on Vercel serverless when DERAS_DATA_DIR is unset", () => {
+  const prevDir = process.env.DERAS_DATA_DIR;
+  const prevVercel = process.env.VERCEL;
+  try {
+    delete process.env.DERAS_DATA_DIR;
+    process.env.VERCEL = "1";
+    assert.equal(defaultLocalDataDirectory(), path.join(os.tmpdir(), "deras-data"));
+    delete process.env.VERCEL;
+    assert.equal(defaultLocalDataDirectory(), path.join(process.cwd(), ".data"));
+  } finally {
+    if (prevDir === undefined) delete process.env.DERAS_DATA_DIR;
+    else process.env.DERAS_DATA_DIR = prevDir;
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
+  }
 });

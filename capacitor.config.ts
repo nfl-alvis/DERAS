@@ -5,7 +5,7 @@ const config: CapacitorConfig = {
   appName: "DERAS Lapor",
   webDir: "out",
   server: {
-    url: process.env.CAPACITOR_SERVER_URL || "http://10.0.2.2:3000/app",
+    url: process.env.CAPACITOR_SERVER_URL || "http://10.0.2.2:3000/lapor",
     cleartext: process.env.NODE_ENV !== "production",
   },
   android: {

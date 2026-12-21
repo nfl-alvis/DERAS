@@ -1,7 +1,7 @@
 import { json, serverError } from "@/lib/api";
 import { lookupOfficerSession } from "@/lib/auth";
 import { projectReportsForViewer } from "@/lib/privacy";
-import { checkReportRateLimit, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
+import { checkReportRateLimitAsync, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
 import { getRepository } from "@/lib/repository";
 import { InputValidationError, validateReportForm } from "@/lib/validation";
 import { responseMessage, verifyReportImage } from "@/lib/verification";
@@ -23,7 +23,7 @@ export async function GET(request: Request): Promise<Response> {
 
 export async function POST(request: Request): Promise<Response> {
   try {
-    const rate = checkReportRateLimit(clientKeyFromRequest(request));
+    const rate = await checkReportRateLimitAsync(clientKeyFromRequest(request));
     if (!rate.allowed) {
       return rateLimitResponse(
         `Terlalu banyak percobaan pengiriman laporan. Silakan coba lagi dalam ${rate.retryAfterSeconds} detik.`,

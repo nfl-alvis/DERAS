@@ -64,7 +64,7 @@ export function LandingPage() {
               <a className="landing-nav-anchor" href="#risiko">Skor Risiko</a>
               <a className="landing-nav-anchor" href="#radar-preview">Simulasi</a>
               <Link className="landing-nav-anchor" href="/dashboard">Radar</Link>
-              <Link className="landing-nav-action" href="/app">
+              <Link className="landing-nav-action" href="/lapor">
                 Lapor
                 <ArrowUpRight />
               </Link>
@@ -105,7 +105,7 @@ export function LandingPage() {
                   <span>Jelajahi radar</span>
                   <ArrowUpRight />
                 </Link>
-                <Link className="landing-link-inline" href="/app">
+                <Link className="landing-link-inline" href="/lapor">
                   <span>Lapor kondisi saluran</span>
                   <ArrowUpRight />
                 </Link>
@@ -205,7 +205,7 @@ export function LandingPage() {
                 </span>
               </Link>
 
-              <Link className="landing-role-card landing-role-light" href="/app">
+              <Link className="landing-role-card landing-role-light" href="/lapor">
                 <span className="landing-role-tag">DERAS Lapor</span>
                 <h3>Kirim laporan drainase dari ponsel</h3>
                 <p>
@@ -284,7 +284,7 @@ export function LandingPage() {
               </p>
             </div>
             <div className="landing-final-actions">
-              <Link className="landing-button landing-button-primary" href="/app">
+              <Link className="landing-button landing-button-primary" href="/lapor">
                 <span>Mulai melapor</span>
                 <ArrowUpRight />
               </Link>

@@ -3,10 +3,10 @@ import "@/features/lapor/lapor.css";
 
 export const metadata: Metadata = {
   title: "Lapor",
-  description: "Laporkan saluran tersumbat dan genangan dengan kamera, GPS, serta verifikasi AI.",
-  applicationName: "DERAS Lapor",
+  description: "Laporkan saluran tersumbat dan genangan dari laptop atau ponsel dengan foto, titik peta/GPS, serta verifikasi AI.",
+  applicationName: "DERAS",
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, statusBarStyle: "default", title: "DERAS Lapor" },
+  appleWebApp: { capable: true, statusBarStyle: "default", title: "DERAS" },
   formatDetection: { telephone: false },
   icons: {
     icon: [
