@@ -1,6 +1,17 @@
-import type { Report, RiskStatus, ZoneSnapshot } from "@/types/deras";
+import type { Report, RiskStatus, RiskThresholds, ZoneSnapshot } from "@/types/deras";
 
 const EARTH_RADIUS_METERS = 6_371_000;
+
+export const DEFAULT_RISK_THRESHOLDS: RiskThresholds = {
+  waspada: 4,
+  siaga: 6,
+};
+
+function normalizeThresholds(thresholds?: Partial<RiskThresholds>): RiskThresholds {
+  const waspada = Number.isFinite(thresholds?.waspada) ? Math.max(2, Math.floor(thresholds!.waspada!)) : DEFAULT_RISK_THRESHOLDS.waspada;
+  const rawSiaga = Number.isFinite(thresholds?.siaga) ? Math.floor(thresholds!.siaga!) : DEFAULT_RISK_THRESHOLDS.siaga;
+  return { waspada, siaga: Math.max(waspada + 1, rawSiaga) };
+}
 
 export function distanceMeters(
   a: { lat: number; lng: number },
@@ -37,9 +48,10 @@ export function reportRiskWeight(report: Pick<Report,
   return 1;
 }
 
-export function statusForRisk(score: number): RiskStatus {
-  if (score >= 6) return "siaga";
-  if (score >= 4) return "waspada";
+export function statusForRisk(score: number, thresholds?: Partial<RiskThresholds>): RiskStatus {
+  const { waspada, siaga } = normalizeThresholds(thresholds);
+  if (score >= siaga) return "siaga";
+  if (score >= waspada) return "waspada";
   return "aman";
 }
 
@@ -55,6 +67,7 @@ export function calculateZoneRisk(
   zone: Pick<ZoneSnapshot, "lat" | "lng" | "observed_rain_score" | "is_simulated"> & { radius_meters?: number },
   reports: Report[],
   radiusMeters?: number,
+  thresholds?: Partial<RiskThresholds>,
 ): RiskComponents {
   const radius = radiusMeters ?? effectiveZoneRadius(zone);
   const rainScore = zone.is_simulated ? 5 : zone.observed_rain_score;
@@ -67,7 +80,7 @@ export function calculateZoneRisk(
     rain_score: rainScore,
     report_weight: reportWeight,
     risk_score: score,
-    status: statusForRisk(score),
+    status: statusForRisk(score, thresholds),
   };
 }
 

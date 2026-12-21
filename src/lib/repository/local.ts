@@ -201,6 +201,11 @@ export class LocalRepository implements DerasRepository {
     }));
   }
 
+  private thresholdsFromState(state: LocalState) {
+    const settings = { ...DEFAULT_OPERATIONAL_SETTINGS, ...(state.settings ?? {}) };
+    return { waspada: settings.waspada_threshold, siaga: settings.siaga_threshold };
+  }
+
   private snapshotFromState(state: LocalState): DashboardSnapshot {
     const zones = clone(state.zones).sort((a, b) => b.risk_score - a.risk_score || a.name.localeCompare(b.name));
     const names = new Map(state.zones.map((zone) => [zone.id, zone.name]));
@@ -212,6 +217,7 @@ export class LocalRepository implements DerasRepository {
         .map((alert) => ({ ...alert, zone_name: names.get(alert.zone_id) }))
         .slice(0, 100),
       mode: "local",
+      thresholds: this.thresholdsFromState(state),
       updated_at: new Date().toISOString(),
     };
   }
@@ -251,13 +257,14 @@ export class LocalRepository implements DerasRepository {
   private recalculate(state: LocalState, zoneIds: Iterable<string>): number {
     let alertsCreated = 0;
     const now = new Date().toISOString();
+    const thresholds = this.thresholdsFromState(state);
     for (const zoneId of zoneIds) {
       const zone = state.zones.find((candidate) => candidate.id === zoneId);
       if (!zone) continue;
       const radius = effectiveZoneRadius(zone);
       zone.radius_meters = radius;
       const previousStatus = zone.status;
-      const risk = calculateZoneRisk(zone, state.reports, radius);
+      const risk = calculateZoneRisk(zone, state.reports, radius, thresholds);
       zone.effective_rain_score = risk.rain_score;
       zone.effective_weather_condition = zone.is_simulated
         ? "Hujan Ekstrem (Simulasi)"
@@ -736,6 +743,9 @@ export class LocalRepository implements DerasRepository {
         throw new Error("INVALID_THRESHOLDS:Ambang SIAGA harus lebih besar dari WASPADA.");
       }
       state.settings = next;
+      if (patch.waspada_threshold !== undefined || patch.siaga_threshold !== undefined) {
+        this.recalculate(state, state.zones.map((zone) => zone.id));
+      }
       return clone(next);
     });
   }

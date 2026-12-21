@@ -1,6 +1,7 @@
 import { json, serverError } from "@/lib/api";
 import { isProductionStrict, safeSecretEqual } from "@/lib/auth";
 import { getRepository } from "@/lib/repository";
+import { getCachedOperationalSettings } from "@/lib/settings-cache";
 import { getBmkgWeather } from "@/lib/weather";
 import type { WeatherReading } from "@/types/deras";
 
@@ -47,9 +48,14 @@ export async function GET(request: Request): Promise<Response> {
 
   try {
     const repository = getRepository();
-    const before = await repository.snapshot();
+    const [before, settings] = await Promise.all([
+      repository.snapshot(),
+      getCachedOperationalSettings(repository),
+    ]);
     const codes = [...new Set(before.zones.map((zone) => zone.adm4_code))];
-    const readings = await Promise.all(codes.map((code) => getBmkgWeather(code, { force: true })));
+    const readings = await Promise.all(
+      codes.map((code) => getBmkgWeather(code, { force: true, cacheMinutes: settings.weather_cache_minutes })),
+    );
 
     let updatedZones = 0;
     for (const reading of readings as WeatherReading[]) {

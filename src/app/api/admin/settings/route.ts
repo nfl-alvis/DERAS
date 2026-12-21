@@ -2,6 +2,7 @@ import { z } from "zod";
 import { json, serverError } from "@/lib/api";
 import { requireAdmin } from "@/lib/auth";
 import { getRepository } from "@/lib/repository";
+import { invalidateOperationalSettingsCache } from "@/lib/settings-cache";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,6 +38,7 @@ export async function PATCH(request: Request): Promise<Response> {
     }
     const repo = getRepository();
     const updated = await repo.updateSettings(parsed.data);
+    invalidateOperationalSettingsCache();
     await repo.appendAuditLog({
       actor_id: auth.session.sub,
       actor_name: auth.session.name,

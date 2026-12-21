@@ -2,6 +2,7 @@ import { json, serverError } from "@/lib/api";
 import { requireOfficer } from "@/lib/auth";
 import { checkRateLimitAsync, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
 import { getRepository } from "@/lib/repository";
+import { getCachedOperationalSettings } from "@/lib/settings-cache";
 import { InputValidationError, parseAdm4 } from "@/lib/validation";
 import { getBmkgWeather } from "@/lib/weather";
 import type { WeatherReading } from "@/types/deras";
@@ -29,9 +30,14 @@ export async function POST(request: Request): Promise<Response> {
     }
     const adm4 = parseAdm4(body.adm4, false);
     const repository = getRepository();
-    const before = await repository.snapshot();
+    const [before, settings] = await Promise.all([
+      repository.snapshot(),
+      getCachedOperationalSettings(repository),
+    ]);
     const codes = adm4 ? [adm4] : [...new Set(before.zones.map((zone) => zone.adm4_code))];
-    const readings = await Promise.all(codes.map((code) => getBmkgWeather(code, { force: true })));
+    const readings = await Promise.all(
+      codes.map((code) => getBmkgWeather(code, { force: true, cacheMinutes: settings.weather_cache_minutes })),
+    );
     let updatedZones = 0;
     for (const reading of readings as WeatherReading[]) {
       updatedZones += await repository.applyWeather(reading);

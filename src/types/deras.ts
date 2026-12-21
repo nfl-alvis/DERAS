@@ -75,11 +75,17 @@ export interface Alert {
   zone_name?: string;
 }
 
+export interface RiskThresholds {
+  waspada: number;
+  siaga: number;
+}
+
 export interface DashboardSnapshot {
   zones: ZoneSnapshot[];
   reports: Report[];
   alerts: Alert[];
   mode: DataMode;
+  thresholds?: RiskThresholds;
   updated_at: string;
 }
 
@@ -226,6 +232,7 @@ export interface AdminIntegrationFlags {
   bmkg: boolean;
   telegram: boolean;
   upstashRedis: boolean;
+  cronSecret: boolean;
   officerKey: boolean;
   adminKey: boolean;
   demoKey: boolean;

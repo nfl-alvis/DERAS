@@ -51,7 +51,8 @@ Jalankan secara berurutan di Supabase CLI/SQL Editor:
 2. [202612210001_report_status_audit.sql](supabase/migrations/202612210001_report_status_audit.sql)
 3. [202612210002_rls_audit_and_zone_radius.sql](supabase/migrations/202612210002_rls_audit_and_zone_radius.sql)
 4. [202612210003_admin_officer_accounts.sql](supabase/migrations/202612210003_admin_officer_accounts.sql)
-5. Opsional demo: [seed.sql](supabase/seed.sql)
+5. [202612210004_wire_operational_settings.sql](supabase/migrations/202612210004_wire_operational_settings.sql)
+6. Opsional demo: [seed.sql](supabase/seed.sql)
 
 ## Variabel Lingkungan Penting
 

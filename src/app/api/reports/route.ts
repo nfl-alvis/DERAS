@@ -3,6 +3,7 @@ import { lookupOfficerSession } from "@/lib/auth";
 import { projectReportsForViewer } from "@/lib/privacy";
 import { checkReportRateLimitAsync, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
 import { getRepository } from "@/lib/repository";
+import { getCachedOperationalSettings } from "@/lib/settings-cache";
 import { InputValidationError, validateReportForm } from "@/lib/validation";
 import { responseMessage, verifyReportImage } from "@/lib/verification";
 import { autoDeliverAfterMutation, captureTelegramAlertBaseline } from "@/lib/telegram";
@@ -13,9 +14,13 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request): Promise<Response> {
   try {
-    const { session } = await lookupOfficerSession(request);
-    const reports = await getRepository().listReports();
-    return json(projectReportsForViewer(reports, Boolean(session)));
+    const repository = getRepository();
+    const [{ session }, reports, settings] = await Promise.all([
+      lookupOfficerSession(request),
+      repository.listReports(),
+      getCachedOperationalSettings(repository),
+    ]);
+    return json(projectReportsForViewer(reports, Boolean(session) || !settings.public_redact_reporter));
   } catch (error) {
     return serverError(error);
   }
@@ -23,7 +28,11 @@ export async function GET(request: Request): Promise<Response> {
 
 export async function POST(request: Request): Promise<Response> {
   try {
-    const rate = await checkReportRateLimitAsync(clientKeyFromRequest(request));
+    const repository = getRepository();
+    const settings = await getCachedOperationalSettings(repository);
+    const rate = await checkReportRateLimitAsync(clientKeyFromRequest(request), {
+      max: settings.report_rate_limit_max,
+    });
     if (!rate.allowed) {
       return rateLimitResponse(
         `Terlalu banyak percobaan pengiriman laporan. Silakan coba lagi dalam ${rate.retryAfterSeconds} detik.`,
@@ -37,7 +46,6 @@ export async function POST(request: Request): Promise<Response> {
     }
     const input = await validateReportForm(await request.formData());
     const result = await verifyReportImage(input.bytes, input.mime, input.description);
-    const repository = getRepository();
 
     if (result.verificationStatus === "verified") {
       const duplicate = await repository.findNearbyDuplicate(

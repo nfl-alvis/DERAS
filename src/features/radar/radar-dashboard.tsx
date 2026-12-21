@@ -276,6 +276,7 @@ export default function RadarDashboard() {
             alerts={alerts}
             selectedZoneId={effectiveSelectedZoneId}
             referenceTime={snapshot.updated_at}
+            thresholds={snapshot.thresholds}
             onSelectZone={setSelectedZoneId}
             onOpenReport={setSelectedReport}
             onSnapshot={applySnapshot}

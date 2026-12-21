@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { json, serverError } from "@/lib/api";
 import { requireOfficer } from "@/lib/auth";
 import { checkRateLimitAsync, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
@@ -6,6 +7,8 @@ import { deliverTelegramAlert } from "@/lib/telegram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const idSchema = z.string().uuid();
 
 export async function POST(
   request: Request,
@@ -23,6 +26,9 @@ export async function POST(
   }
 
   const { id } = await context.params;
+  if (!idSchema.safeParse(id).success) {
+    return json({ error: "ID alert tidak valid." }, 400);
+  }
   try {
     const repository = getRepository();
     const alert = await repository.getAlert(id);

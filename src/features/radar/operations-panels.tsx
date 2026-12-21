@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { ArrowRight, CheckCircle2, ChevronRight, CloudLightning, CloudRain, Droplets, LoaderCircle, MapPinned, Navigation, RefreshCw, ShieldAlert } from "lucide-react";
-import { RISK_COLORS, type Alert, type DashboardSnapshot, type Report, type ZoneSnapshot } from "@/types/deras";
-import { reportRiskWeight } from "@/lib/risk";
+import { RISK_COLORS, type Alert, type DashboardSnapshot, type Report, type RiskThresholds, type ZoneSnapshot } from "@/types/deras";
+import { DEFAULT_RISK_THRESHOLDS, reportRiskWeight } from "@/lib/risk";
 import { formatTime, issueLabel, readApiError, relativeTime, sourceLabel } from "./formatters";
 import styles from "./radar.module.css";
 
@@ -16,13 +16,14 @@ interface CurrentZoneRailProps {
   alerts?: Alert[];
   selectedZoneId: string | null;
   referenceTime: string;
+  thresholds?: RiskThresholds;
   onSelectZone: (id: string) => void;
   onOpenReport: (report: Report) => void;
   onSnapshot?: (snapshot: DashboardSnapshot) => void;
   onAuthRequired?: () => void;
 }
 
-export function CurrentZoneRail({ zone, zones, reports, alerts = [], selectedZoneId, referenceTime, onSelectZone, onOpenReport, onSnapshot, onAuthRequired }: CurrentZoneRailProps) {
+export function CurrentZoneRail({ zone, zones, reports, alerts = [], selectedZoneId, referenceTime, thresholds, onSelectZone, onOpenReport, onSnapshot, onAuthRequired }: CurrentZoneRailProps) {
   const ordered = [...zones].sort((a, b) => b.risk_score - a.risk_score || a.name.localeCompare(b.name));
   const selectedIndex = ordered.findIndex((item) => item.id === selectedZoneId);
   const stale = zone?.weather_expires_at ? Date.parse(zone.weather_expires_at) < Date.parse(referenceTime) : false;
@@ -30,7 +31,8 @@ export function CurrentZoneRail({ zone, zones, reports, alerts = [], selectedZon
     () => (zone ? alerts.filter((alert) => alert.zone_id === zone.id).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 3) : []),
     [alerts, zone],
   );
-  const scaleMax = Math.max(10, zone?.risk_score ?? 10);
+  const siagaThreshold = thresholds?.siaga ?? DEFAULT_RISK_THRESHOLDS.siaga;
+  const scaleMax = Math.max(10, siagaThreshold + 4, zone?.risk_score ?? 10);
   const [refreshingWeather, setRefreshingWeather] = useState(false);
   const [weatherNote, setWeatherNote] = useState<string | null>(null);
 
@@ -97,16 +99,16 @@ export function CurrentZoneRail({ zone, zones, reports, alerts = [], selectedZon
           <div><ShieldAlert size={19} aria-hidden="true" /><span>Bobot laporan</span><strong>+{zone.report_weight}</strong></div>
         </div>
         <p className={styles.weatherEquation}><span>Skor hujan {zone.effective_rain_score}</span><span aria-hidden="true">+</span><span>Bobot laporan {zone.report_weight}</span><span aria-hidden="true">=</span><strong>Risiko {zone.risk_score}</strong></p>
-        <div className={styles.contributionWrap} aria-label={`Komposisi risiko: hujan ${zone.effective_rain_score} dan laporan ${zone.report_weight}, ambang SIAGA 6`}>
+        <div className={styles.contributionWrap} aria-label={`Komposisi risiko: hujan ${zone.effective_rain_score} dan laporan ${zone.report_weight}, ambang SIAGA ${siagaThreshold}`}>
           <div className={styles.contributionBar}>
             <span className={styles.contributionRain} style={{ width: `${(zone.effective_rain_score / scaleMax) * 100}%` }} title={`Hujan +${zone.effective_rain_score}`} />
             <span className={styles.contributionReport} style={{ width: `${(zone.report_weight / scaleMax) * 100}%` }} title={`Laporan +${zone.report_weight}`} />
-            <i className={styles.contributionThreshold} style={{ left: `${(6 / scaleMax) * 100}%` }} aria-hidden="true" />
+            <i className={styles.contributionThreshold} style={{ left: `${(siagaThreshold / scaleMax) * 100}%` }} aria-hidden="true" />
           </div>
           <div className={styles.contributionLegend}>
             <span><i className={styles.legendRain} />Hujan</span>
             <span><i className={styles.legendReport} />Laporan</span>
-            <span>Garis: SIAGA 6</span>
+            <span>Garis: SIAGA {siagaThreshold}</span>
           </div>
         </div>
         {zoneAlerts.length > 0 && (

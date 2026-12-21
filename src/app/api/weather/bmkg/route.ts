@@ -1,5 +1,6 @@
 import { json, serverError } from "@/lib/api";
 import { checkRateLimitAsync, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
+import { getCachedOperationalSettings } from "@/lib/settings-cache";
 import { InputValidationError, parseAdm4 } from "@/lib/validation";
 import { getBmkgWeather } from "@/lib/weather";
 
@@ -16,7 +17,8 @@ export async function GET(request: Request): Promise<Response> {
   }
   try {
     const adm4 = parseAdm4(new URL(request.url).searchParams.get("adm4")) as string;
-    return json(await getBmkgWeather(adm4));
+    const settings = await getCachedOperationalSettings();
+    return json(await getBmkgWeather(adm4, { cacheMinutes: settings.weather_cache_minutes }));
   } catch (error) {
     if (error instanceof InputValidationError) return json({ error: error.message }, 400);
     return serverError(error);

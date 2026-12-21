@@ -5,8 +5,8 @@ const DEFAULT_CACHE_MINUTES = 15;
 const DEFAULT_BMKG_URL = "https://api.bmkg.go.id/publik/prakiraan-cuaca";
 const cache = new Map<string, WeatherReading>();
 
-export function getWeatherCacheMs(): number {
-  const configured = Number(process.env.BMKG_CACHE_MINUTES);
+export function getWeatherCacheMs(overrideMinutes?: number): number {
+  const configured = overrideMinutes ?? Number(process.env.BMKG_CACHE_MINUTES);
   const minutes = Number.isFinite(configured) && configured > 0 ? Math.min(180, configured) : DEFAULT_CACHE_MINUTES;
   return Math.round(minutes * 60_000);
 }
@@ -102,8 +102,8 @@ export function selectNextThreeHourForecast(payload: unknown, now = new Date()):
  * alerts during a BMKG outage. Keeps the last known reading if available,
  * otherwise defaults to neutral rain_score = 1 labeled explicitly as fallback.
  */
-function fallbackReading(adm4: string, now = new Date(), lastKnown?: WeatherReading): WeatherReading {
-  const ttlMs = getWeatherCacheMs();
+function fallbackReading(adm4: string, now = new Date(), lastKnown?: WeatherReading, cacheMinutes?: number): WeatherReading {
+  const ttlMs = getWeatherCacheMs(cacheMinutes);
   if (lastKnown) {
     return {
       ...lastKnown,
@@ -129,7 +129,7 @@ function fallbackReading(adm4: string, now = new Date(), lastKnown?: WeatherRead
 
 export async function getBmkgWeather(
   adm4Input: string,
-  options: { force?: boolean; fetchImplementation?: typeof fetch; now?: Date } = {},
+  options: { force?: boolean; fetchImplementation?: typeof fetch; now?: Date; cacheMinutes?: number } = {},
 ): Promise<WeatherReading> {
   const adm4 = parseAdm4(adm4Input) as string;
   const now = options.now ?? new Date();
@@ -161,14 +161,14 @@ export async function getBmkgWeather(
       temperature_c: forecast.temperature_c,
       humidity_percent: forecast.humidity_percent,
       observed_at: now.toISOString(),
-      expires_at: new Date(now.getTime() + getWeatherCacheMs()).toISOString(),
+      expires_at: new Date(now.getTime() + getWeatherCacheMs(options.cacheMinutes)).toISOString(),
       source: "bmkg",
       forecast_hours: 3,
     };
     cache.set(adm4, reading);
     return reading;
   } catch {
-    return fallbackReading(adm4, now, cached);
+    return fallbackReading(adm4, now, cached, options.cacheMinutes);
   } finally {
     clearTimeout(timeout);
   }

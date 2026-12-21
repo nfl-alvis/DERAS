@@ -22,6 +22,10 @@ import { reportsToCsv, reportsToGeoJson } from "../src/features/radar/export-dat
 import { GET as getAlertsRoute } from "../src/app/api/alerts/route";
 import { GET as getHealthRoute } from "../src/app/api/health/route";
 import { GET as getCronWeatherRoute } from "../src/app/api/cron/weather/route";
+import { GET as getSnapshotRoute } from "../src/app/api/snapshot/route";
+import { POST as retryTelegramRoute } from "../src/app/api/alerts/[id]/deliveries/telegram/route";
+import { invalidateOperationalSettingsCache } from "../src/lib/settings-cache";
+import { resetRepositoryForTest } from "../src/lib/repository";
 import { requireOfficerKey } from "../src/lib/api";
 import type { CreateReportInput } from "../src/lib/repository/types";
 import { createLocalMediaUrl, verifyLocalMediaSignature } from "../src/lib/local-media";
@@ -948,4 +952,66 @@ test("GET /api/cron/weather fails closed with 503/401 in production mode", async
     }),
   );
   assert.equal(badRes.status, 401);
+});
+
+test("operational settings: custom thresholds recalculate zones live, cacheMinutes overrides BMKG TTL, and snapshot honors public_redact_reporter", async (t) => {
+  const dir = await temporaryDirectory(t);
+  const prevDir = process.env.DERAS_DATA_DIR;
+  process.env.DERAS_DATA_DIR = dir;
+  resetRepositoryForTest();
+  invalidateOperationalSettingsCache();
+  clearWeatherCacheForTest();
+  t.after(() => {
+    resetRepositoryForTest();
+    invalidateOperationalSettingsCache();
+    clearWeatherCacheForTest();
+    if (prevDir === undefined) delete process.env.DERAS_DATA_DIR;
+    else process.env.DERAS_DATA_DIR = prevDir;
+  });
+
+  // Custom thresholds directly govern statusForRisk and calculateZoneRisk.
+  assert.equal(statusForRisk(6, { waspada: 5, siaga: 8 }), "waspada");
+  assert.equal(statusForRisk(8, { waspada: 5, siaga: 8 }), "siaga");
+  assert.equal(calculateZoneRisk({ ...zone, is_simulated: true }, [report({ severity: "ringan" })], undefined, { waspada: 5, siaga: 8 }).status, "waspada");
+
+  // LocalRepository recalculates zones immediately on updateSettings and exposes thresholds in snapshot.
+  const repo = new LocalRepository(dir);
+  const before = await repo.snapshot();
+  const dinoyoBefore = before.zones.find((z) => z.name === "Dinoyo");
+  assert.equal(dinoyoBefore?.status, "siaga");
+
+  await repo.updateSettings({ waspada_threshold: 5, siaga_threshold: 9, public_redact_reporter: false });
+  invalidateOperationalSettingsCache();
+  const after = await repo.snapshot();
+  const dinoyoAfter = after.zones.find((z) => z.name === "Dinoyo");
+  assert.equal(dinoyoAfter?.status, "waspada");
+  assert.deepEqual(after.thresholds, { waspada: 5, siaga: 9 });
+
+  // Snapshot honors public_redact_reporter = false when set by admin.
+  await repo.createReport({ ...createInput(-7.96, 112.62), reporterName: "Budi Santoso" });
+  const snapRes = await getSnapshotRoute(new Request("http://localhost/api/snapshot"));
+  assert.equal(snapRes.status, 200);
+  const snapBody = (await snapRes.json()) as { reports: Report[]; thresholds?: { waspada: number; siaga: number } };
+  assert.deepEqual(snapBody.thresholds, { waspada: 5, siaga: 9 });
+  assert.equal(snapBody.reports.find((r) => r.reporter_name === "Budi Santoso")?.reporter_name, "Budi Santoso");
+
+  // cacheMinutes override governs BMKG TTL.
+  const now = new Date("2026-12-21T00:00:00.000Z");
+  const reading = await getBmkgWeather("35.73.05.1011", {
+    now,
+    force: true,
+    cacheMinutes: 45,
+    fetchImplementation: async () => {
+      throw new Error("offline");
+    },
+  });
+  assert.equal(Date.parse(reading.expires_at) - now.getTime(), 45 * 60_000);
+});
+
+test("POST /api/alerts/[id]/deliveries/telegram rejects non-UUID id with 400", async () => {
+  const res = await retryTelegramRoute(
+    new Request("http://localhost/api/alerts/not-a-uuid/deliveries/telegram", { method: "POST" }),
+    { params: Promise.resolve({ id: "not-a-uuid" }) },
+  );
+  assert.equal(res.status, 400);
 });

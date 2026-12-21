@@ -139,10 +139,11 @@ export class SupabaseRepository implements DerasRepository {
   }
 
   async snapshot(): Promise<DashboardSnapshot> {
-    const [zonesResult, reportsResult, alertsResult] = await Promise.all([
+    const [zonesResult, reportsResult, alertsResult, settings] = await Promise.all([
       this.admin.from("zone_snapshots").select("id,name,district,city,adm4_code,lat,lng,radius_meters,observed_weather_condition,observed_rain_score,effective_weather_condition,effective_rain_score,report_weight,risk_score,status,weather_source,weather_observed_at,weather_expires_at,is_simulated,simulation_started_at,updated_at").order("risk_score", { ascending: false }),
       this.admin.from("reports").select(reportColumns()).eq("verification_status", "verified").order("created_at", { ascending: false }).limit(200),
       this.admin.from("alerts").select("id,zone_id,title,message,severity,risk_score,triggered_by,created_at").order("created_at", { ascending: false }).limit(100),
+      this.getSettings(),
     ]);
     assertNoError(zonesResult.error);
     assertNoError(reportsResult.error);
@@ -151,7 +152,14 @@ export class SupabaseRepository implements DerasRepository {
     const zoneNames = new Map(zones.map((zone) => [zone.id, zone.name]));
     const reports = await signAndNormalizeReports(this.admin, (reportsResult.data || []) as unknown as RawReportRow[]);
     const alerts = ((alertsResult.data || []) as Alert[]).map((alert) => ({ ...alert, zone_name: zoneNames.get(alert.zone_id) }));
-    return { zones, reports, alerts, mode: "supabase", updated_at: new Date().toISOString() };
+    return {
+      zones,
+      reports,
+      alerts,
+      mode: "supabase",
+      thresholds: { waspada: settings.waspada_threshold, siaga: settings.siaga_threshold },
+      updated_at: new Date().toISOString(),
+    };
   }
 
   async listReports(): Promise<Report[]> {
@@ -350,6 +358,9 @@ export class SupabaseRepository implements DerasRepository {
   }
 
   async createZone(input: CreateZoneRequest): Promise<ZoneSnapshot> {
+    const defaultRadius = input.radius_meters === undefined
+      ? (await this.getSettings()).default_zone_radius_meters
+      : input.radius_meters;
     const { data, error } = await this.admin
       .from("zones")
       .insert({
@@ -359,7 +370,7 @@ export class SupabaseRepository implements DerasRepository {
         adm4_code: input.adm4_code,
         lat: input.lat,
         lng: input.lng,
-        radius_meters: effectiveZoneRadius({ radius_meters: input.radius_meters }),
+        radius_meters: effectiveZoneRadius({ radius_meters: defaultRadius }),
         weather_source: "manual",
       })
       .select("id")

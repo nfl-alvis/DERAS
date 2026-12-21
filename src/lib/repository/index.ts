@@ -9,3 +9,7 @@ export function getRepository(): DerasRepository {
   if (!singleton) singleton = validSupabaseEnvironment() ? new SupabaseRepository() : new LocalRepository();
   return singleton;
 }
+
+export function resetRepositoryForTest(): void {
+  singleton = null;
+}

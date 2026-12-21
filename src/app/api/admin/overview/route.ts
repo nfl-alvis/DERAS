@@ -41,6 +41,7 @@ export async function GET(request: Request): Promise<Response> {
         upstashRedis: Boolean(
           process.env.UPSTASH_REDIS_REST_URL?.trim() && process.env.UPSTASH_REDIS_REST_TOKEN?.trim(),
         ),
+        cronSecret: Boolean(process.env.CRON_SECRET?.trim()),
         officerKey: Boolean(process.env.OFFICER_API_KEY?.trim()),
         adminKey: Boolean(process.env.ADMIN_API_KEY?.trim()),
         demoKey: Boolean(process.env.DEMO_SIMULATION_KEY?.trim()),

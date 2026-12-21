@@ -18,6 +18,12 @@ import {
   Upload,
   UserRound,
 } from "lucide-react";
+import {
+  findKelurahanContainingPoint,
+  loadMalangBoundaries,
+  type GeoFeature,
+  type KelurahanProperties,
+} from "@/lib/malang-boundaries";
 import type { ReportResponse } from "@/types/deras";
 import { ApiRequestError, submitReport } from "./api";
 import { formatCoordinate, formatFileSize } from "./format";
@@ -80,8 +86,24 @@ export function ReportForm({
     initialDraft ? "Draf dimuat. Periksa ulang sebelum kirim." : null,
   );
   const [result, setResult] = useState<ReportResponse | null>(null);
+  const [kelurahanFeatures, setKelurahanFeatures] = useState<Array<GeoFeature<KelurahanProperties>>>([]);
   const cameraInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    void loadMalangBoundaries().then((loaded) => {
+      if (active && loaded) setKelurahanFeatures(loaded.kelurahan.features);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const detectedKelurahan = useMemo(() => {
+    if (!coordinates || kelurahanFeatures.length === 0 || !isValidCoordinates(coordinates)) return null;
+    return findKelurahanContainingPoint(coordinates.lat, coordinates.lng, kelurahanFeatures);
+  }, [coordinates, kelurahanFeatures]);
 
   const preview = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
 
@@ -249,11 +271,13 @@ export function ReportForm({
             <strong>
               {locationStatus === "locating"
                 ? "Mencari GPS..."
-                : coordinates
-                  ? coordinates.source === "gps"
-                    ? "Titik GPS ditemukan"
-                    : "Titik dipilih manual"
-                  : "Titik belum ditandai"}
+                : detectedKelurahan
+                  ? `${detectedKelurahan.name} · Kec. ${detectedKelurahan.district}`
+                  : coordinates
+                    ? coordinates.source === "gps"
+                      ? "Titik GPS ditemukan"
+                      : "Titik dipilih manual"
+                    : "Titik belum ditandai"}
             </strong>
             <span className="tabular-nums">
               {coordinates
