@@ -89,3 +89,7 @@ $env:PLAYWRIGHT_PORT="3022"; $env:DERAS_TEST_DATA_DIR=".data-e2e-mobile"; npx pl
 - Rate limiter memakai in-memory jika `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` tidak diisi (isi pada deployment serverless/multi-instance).
 - Notifikasi alert dan perubahan status berjalan via polling saat tab terlihat (bukan Web Push VAPID / FCM background push).
 - `npm run test:db` memerlukan Docker Desktop aktif; kredensial live Supabase/Gemini/BMKG/Telegram dan uji FPS fisik ponsel dijalankan di lingkungan dengan akses layanan dan perangkat nyata.
+
+## Lisensi
+
+Kode sumber proyek ini dilisensikan di bawah [MIT License](LICENSE) (Copyright (c) 2026 nfl-alvis). Aset pihak ketiga tetap mengikuti lisensi aslinya masing-masing sebagaimana tercantum di [public/geo/ATTRIBUTION.md](public/geo/ATTRIBUTION.md) dan [public/seed/reports/ATTRIBUTION.md](public/seed/reports/ATTRIBUTION.md).
