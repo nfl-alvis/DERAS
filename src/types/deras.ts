@@ -169,11 +169,14 @@ export interface DeleteZoneResponse {
   message: string;
 }
 
+export type OfficerRole = "petugas" | "admin";
+
 export interface OfficerSession {
   sub: string;
   name: string;
-  role: "petugas";
-  provider: "officer-key" | "supabase" | "demo";
+  email?: string;
+  role: OfficerRole;
+  provider: "officer-key" | "admin-key" | "supabase" | "local-account" | "demo";
   exp: number;
 }
 
@@ -182,6 +185,67 @@ export interface OfficerSessionResponse {
   session: OfficerSession | null;
   authMode: "supabase" | "key" | "demo-open";
   keyRequired: boolean;
+  hasLocalAccounts?: boolean;
+}
+
+export interface OfficerAccount {
+  id: string;
+  name: string;
+  email: string;
+  role: OfficerRole;
+  active: boolean;
+  provider: "local" | "supabase";
+  created_at: string;
+  updated_at: string;
+  last_login_at?: string | null;
+}
+
+export interface AdminAuditEntry {
+  id: string;
+  actor_id: string;
+  actor_name: string;
+  action: string;
+  target_type: "officer" | "zone" | "report" | "settings" | "auth";
+  target_id: string | null;
+  summary: string;
+  created_at: string;
+}
+
+export interface OperationalSettings {
+  default_zone_radius_meters: number;
+  waspada_threshold: number;
+  siaga_threshold: number;
+  weather_cache_minutes: number;
+  report_rate_limit_max: number;
+  public_redact_reporter: boolean;
+}
+
+export interface AdminIntegrationFlags {
+  supabase: boolean;
+  gemini: boolean;
+  bmkg: boolean;
+  telegram: boolean;
+  officerKey: boolean;
+  adminKey: boolean;
+  demoKey: boolean;
+}
+
+export interface AdminDashboardSummary {
+  counts: {
+    officers: number;
+    activeOfficers: number;
+    admins: number;
+    zones: number;
+    verifiedReports: number;
+    reviewQueue: number;
+    alerts: number;
+  };
+  mode: DataMode;
+  authMode: "supabase" | "key" | "demo-open";
+  integrations: AdminIntegrationFlags;
+  settings: OperationalSettings;
+  auditLog: AdminAuditEntry[];
+  updated_at: string;
 }
 
 export interface ApiError {

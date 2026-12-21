@@ -7,6 +7,7 @@ DERAS memiliki satu backend, satu beranda sinematik, dan dua antarmuka operasion
 - **Beranda (`/`)**: cerita visual culvert beton, gril, dan aliran air berbasis WebGL dengan kamera mengikuti scroll, adaptasi mode hemat data (`Save-Data` / `2g`), dan fallback statis reduced-motion.
 - **DERAS Radar (`/dashboard`)**: command center gelap untuk relawan/RT/RW dengan login petugas, peta risiko (layer `Gelap` / `Jalan` / `Satelit` dengan fallback otomatis ke OSM), pembaruan prakiraan BMKG per zona, CRUD zona pemantauan (`radius_meters` dinamis), antrean moderasi laporan `Perlu tinjauan`, audit perubahan status, ekspor CSV/GeoJSON, paginasi, dan kontrol simulasi.
 - **DERAS Lapor (`/app`)**: antarmuka mobile-first untuk warga dengan kamera/galeri, kompresi foto otomatis di perangkat, auto-GPS atau pin manual, draf offline lokal IndexedDB (thumbnail, timestamp, edit ulang ke formulir, kirim ulang), riwayat perangkat, dan notifikasi perubahan status saat tab aktif.
+- **DERAS Admin (subdomain `admin.*`, lokal `http://admin.localhost:3000` atau fallback `/admin`)**: konsol admin terpisah melalui Next.js 16 [proxy.ts](src/proxy.ts) untuk manajemen akun petugas (`petugas`/`admin`, aktif/nonaktif, reset kata sandi scrypt atau Supabase Auth), ringkasan integrasi, pengaturan operasional, dan log audit. Lihat [docs/adr-admin-subdomain.md](docs/adr-admin-subdomain.md).
 
 ## Menjalankan tanpa API key
 
@@ -47,7 +48,8 @@ Jalankan secara berurutan di Supabase CLI/SQL Editor:
 1. [202612190001_initial_schema.sql](supabase/migrations/202612190001_initial_schema.sql)
 2. [202612210001_report_status_audit.sql](supabase/migrations/202612210001_report_status_audit.sql)
 3. [202612210002_rls_audit_and_zone_radius.sql](supabase/migrations/202612210002_rls_audit_and_zone_radius.sql)
-4. Opsional demo: [seed.sql](supabase/seed.sql)
+4. [202612210003_admin_officer_accounts.sql](supabase/migrations/202612210003_admin_officer_accounts.sql)
+5. Opsional demo: [seed.sql](supabase/seed.sql)
 
 ## Variabel Lingkungan Penting
 

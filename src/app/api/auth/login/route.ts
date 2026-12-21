@@ -1,23 +1,25 @@
+import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { json, serverError } from "@/lib/api";
 import {
   applySessionCookie,
   createOfficerSessionToken,
+  isAllowedAdminEmail,
   isAllowedOfficerEmail,
   isProductionStrict,
   isSameOriginRequest,
   safeSecretEqual,
 } from "@/lib/auth";
 import { checkRateLimit, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
-import { createClient } from "@supabase/supabase-js";
+import { getRepository } from "@/lib/repository";
 import { validSupabaseEnvironment } from "@/lib/repository/supabase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const loginSchema = z.object({
-  mode: z.enum(["key", "supabase", "demo"]).optional(),
+  mode: z.enum(["key", "supabase", "local-account", "demo"]).optional(),
   name: z.string().trim().min(2).max(60).optional(),
   password: z.string().max(256).optional(),
   email: z.string().trim().email().max(120).optional(),
@@ -41,7 +43,8 @@ export async function POST(request: Request): Promise<Response> {
       return json({ error: "Data masuk tidak valid." }, 400);
     }
     const { name, password, email } = parsed.data;
-    const requestedMode = parsed.data.mode ?? (email ? "supabase" : "key");
+    const requestedMode =
+      parsed.data.mode ?? (email ? (validSupabaseEnvironment() ? "supabase" : "local-account") : "key");
 
     if (requestedMode === "supabase") {
       if (!validSupabaseEnvironment()) {
@@ -59,8 +62,9 @@ export async function POST(request: Request): Promise<Response> {
       if (error || !data?.user) {
         return json({ error: "Email atau kata sandi petugas tidak cocok." }, 401);
       }
-      const hasRole = data.user.app_metadata?.role === "officer" || isAllowedOfficerEmail(data.user.email);
-      if (!hasRole) {
+      const isAdmin = data.user.app_metadata?.role === "admin" || isAllowedAdminEmail(data.user.email);
+      const isOfficer = data.user.app_metadata?.role === "officer" || isAllowedOfficerEmail(data.user.email);
+      if (!isAdmin && !isOfficer) {
         return json({ error: "Akun ini tidak memiliki izin petugas DERAS." }, 403);
       }
       const displayName =
@@ -69,13 +73,38 @@ export async function POST(request: Request): Promise<Response> {
         "Petugas";
       const created = await createOfficerSessionToken({
         sub: data.user.id,
+        email: data.user.email,
         name: displayName.slice(0, 60),
-        role: "petugas",
+        role: isAdmin ? "admin" : "petugas",
         provider: "supabase",
       });
       if (!created) return json({ error: "Konfigurasi sesi server belum lengkap." }, 503);
       const response = NextResponse.json(
         { ok: true, session: created.session, message: `Masuk sebagai ${created.session.name}.` },
+        { status: 200, headers: { "cache-control": "no-store, max-age=0" } },
+      );
+      applySessionCookie(response, created.token, request);
+      return response;
+    }
+
+    if (requestedMode === "local-account") {
+      if (!email || !password) {
+        return json({ error: "Email dan kata sandi wajib diisi." }, 400);
+      }
+      const account = await getRepository().verifyLocalOfficerCredentials(email, password);
+      if (!account) {
+        return json({ error: "Email atau kata sandi tidak cocok, atau akun dinonaktifkan." }, 401);
+      }
+      const created = await createOfficerSessionToken({
+        sub: account.id,
+        email: account.email,
+        name: account.name,
+        role: account.role,
+        provider: "local-account",
+      });
+      if (!created) return json({ error: "Gagal membuat sesi petugas." }, 503);
+      const response = NextResponse.json(
+        { ok: true, session: created.session, message: `Masuk sebagai ${account.name}.` },
         { status: 200, headers: { "cache-control": "no-store, max-age=0" } },
       );
       applySessionCookie(response, created.token, request);
@@ -107,7 +136,6 @@ export async function POST(request: Request): Promise<Response> {
       return json({ error: "Autentikasi petugas belum dikonfigurasi pada server produksi." }, 503);
     }
 
-    // Local/demo open session so officers can test login/logout and audit trail actor names locally.
     const displayName = name || "Petugas Demo";
     const created = await createOfficerSessionToken({
       sub: `demo-${displayName.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24) || "petugas"}`,

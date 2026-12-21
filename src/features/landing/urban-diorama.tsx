@@ -239,6 +239,7 @@ function BankBoulders({ textures, anisotropy }: { textures: DrainageTextureLibra
       });
       inst.instanceMatrix.needsUpdate = true;
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      inst.computeBoundingSphere();
     };
 
     populate(meshA.current, rocks.filter((r) => r.group === 0));
@@ -257,8 +258,20 @@ function BankBoulders({ textures, anisotropy }: { textures: DrainageTextureLibra
 
   return (
     <group name="mossy-bank-boulders">
-      <instancedMesh ref={meshA} args={[geoA, mat, rocks.filter((r) => r.group === 0).length]} castShadow receiveShadow />
-      <instancedMesh ref={meshB} args={[geoB, mat, rocks.filter((r) => r.group === 1).length]} castShadow receiveShadow />
+      <instancedMesh
+        ref={meshA}
+        args={[geoA, mat, rocks.filter((r) => r.group === 0).length]}
+        castShadow
+        receiveShadow
+        frustumCulled={false}
+      />
+      <instancedMesh
+        ref={meshB}
+        args={[geoB, mat, rocks.filter((r) => r.group === 1).length]}
+        castShadow
+        receiveShadow
+        frustumCulled={false}
+      />
     </group>
   );
 }
@@ -1025,7 +1038,7 @@ function Windows({ width = 1.25, floors = 2 }: { width?: number; floors?: number
     }
   }, [floors, width]);
   return (
-    <instancedMesh ref={ref} args={[undefined, undefined, count]}>
+    <instancedMesh ref={ref} args={[undefined, undefined, count]} frustumCulled={false}>
       <boxGeometry args={[0.29, 0.4, 0.025]} />
       <meshStandardMaterial color="#f5e6c8" emissive="#4d3d20" emissiveIntensity={0.28} roughness={0.18} metalness={0.55} />
     </instancedMesh>

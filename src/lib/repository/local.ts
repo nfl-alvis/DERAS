@@ -2,26 +2,33 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
+  AdminAuditEntry,
   Alert,
   CreateZoneRequest,
   DashboardSnapshot,
   IssueType,
   ManagedReportStatus,
+  OfficerAccount,
+  OperationalSettings,
   Report,
   UpdateZoneRequest,
   WeatherReading,
   ZoneSnapshot,
 } from "@/types/deras";
-import { createDemoState, type LocalState } from "@/lib/demo-data";
+import { createDemoState, DEFAULT_OPERATIONAL_SETTINGS, type LocalState, type StoredOfficerAccount } from "@/lib/demo-data";
 import { createLocalMediaUrl, verifyLocalMediaSignature } from "@/lib/local-media";
+import { hashPassword, verifyPassword } from "@/lib/passwords";
 import { calculateZoneRisk, distanceMeters, effectiveZoneRadius, nearestZone } from "@/lib/risk";
 import { extensionForMime } from "@/lib/validation";
 import type {
+  AppendAuditInput,
+  CreateOfficerInput,
   CreateReportInput,
   DeliveryRecord,
   DerasRepository,
   ModerateReportInput,
   SimulationResult,
+  UpdateOfficerInput,
 } from "@/lib/repository/types";
 
 const LOCK_DIRECTORY = "repository.lock";
@@ -43,6 +50,12 @@ function reviewReports(reports: Report[]): Report[] {
   return reports
     .filter((report) => report.verification_status === "review_required")
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+function toPublicOfficer(stored: StoredOfficerAccount): OfficerAccount {
+  const copy = { ...stored } as Partial<StoredOfficerAccount>;
+  delete copy.password_hash;
+  return copy as OfficerAccount;
 }
 
 function extensionForMimeFromPath(filePath: string): string | null {
@@ -420,7 +433,8 @@ export class LocalRepository implements DerasRepository {
         throw new Error(`DUPLICATE_ADM4:${input.adm4_code}`);
       }
       const now = new Date().toISOString();
-      const radius = effectiveZoneRadius({ radius_meters: input.radius_meters });
+      const defaultRadius = state.settings?.default_zone_radius_meters ?? DEFAULT_OPERATIONAL_SETTINGS.default_zone_radius_meters;
+      const radius = effectiveZoneRadius({ radius_meters: input.radius_meters ?? defaultRadius });
       const zone: ZoneSnapshot = {
         id: randomUUID(),
         name: input.name,
@@ -597,6 +611,123 @@ export class LocalRepository implements DerasRepository {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
         throw error;
       }
+    });
+  }
+
+  async listOfficers(): Promise<OfficerAccount[]> {
+    return this.read((state) =>
+      (state.officers ?? [])
+        .map(toPublicOfficer)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    );
+  }
+
+  async createOfficer(input: CreateOfficerInput): Promise<OfficerAccount> {
+    return this.transaction((state) => {
+      const normalizedEmail = input.email.trim().toLowerCase();
+      if (!Array.isArray(state.officers)) state.officers = [];
+      if (state.officers.some((o) => o.email.toLowerCase() === normalizedEmail)) {
+        throw new Error(`DUPLICATE_EMAIL:${normalizedEmail}`);
+      }
+      const now = new Date().toISOString();
+      const stored: StoredOfficerAccount = {
+        id: randomUUID(),
+        name: input.name.trim(),
+        email: normalizedEmail,
+        role: input.role,
+        active: input.active ?? true,
+        provider: "local",
+        password_hash: hashPassword(input.password),
+        created_at: now,
+        updated_at: now,
+        last_login_at: null,
+      };
+      state.officers.push(stored);
+      return toPublicOfficer(stored);
+    });
+  }
+
+  async updateOfficer(id: string, input: UpdateOfficerInput): Promise<OfficerAccount | null> {
+    return this.transaction((state) => {
+      const list = state.officers ?? [];
+      const target = list.find((o) => o.id === id);
+      if (!target) return null;
+      if (input.email !== undefined) {
+        const nextEmail = input.email.trim().toLowerCase();
+        if (list.some((o) => o.id !== id && o.email.toLowerCase() === nextEmail)) {
+          throw new Error(`DUPLICATE_EMAIL:${nextEmail}`);
+        }
+        target.email = nextEmail;
+      }
+      if (input.name !== undefined) target.name = input.name.trim();
+      if (input.role !== undefined) target.role = input.role;
+      if (input.active !== undefined) target.active = input.active;
+      if (input.password) target.password_hash = hashPassword(input.password);
+      target.updated_at = new Date().toISOString();
+      return toPublicOfficer(target);
+    });
+  }
+
+  async deleteOfficer(id: string): Promise<boolean> {
+    return this.transaction((state) => {
+      if (!Array.isArray(state.officers)) return false;
+      const index = state.officers.findIndex((o) => o.id === id);
+      if (index < 0) return false;
+      state.officers.splice(index, 1);
+      return true;
+    });
+  }
+
+  async verifyLocalOfficerCredentials(email: string, password: string): Promise<OfficerAccount | null> {
+    return this.transaction((state) => {
+      const normalized = email.trim().toLowerCase();
+      const target = (state.officers ?? []).find((o) => o.email.toLowerCase() === normalized);
+      if (!target || !target.active) return null;
+      if (!verifyPassword(password, target.password_hash)) return null;
+      target.last_login_at = new Date().toISOString();
+      return toPublicOfficer(target);
+    });
+  }
+
+  async listAuditLog(limit = 50): Promise<AdminAuditEntry[]> {
+    return this.read((state) =>
+      clone(state.auditLog ?? [])
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+        .slice(0, Math.min(200, Math.max(1, limit))),
+    );
+  }
+
+  async appendAuditLog(entry: AppendAuditInput): Promise<AdminAuditEntry> {
+    return this.transaction((state) => {
+      const full: AdminAuditEntry = {
+        id: randomUUID(),
+        ...entry,
+        created_at: new Date().toISOString(),
+      };
+      state.auditLog = [...(state.auditLog ?? []), full].slice(-200);
+      return clone(full);
+    });
+  }
+
+  async getSettings(): Promise<OperationalSettings> {
+    return this.read((state) => ({
+      ...DEFAULT_OPERATIONAL_SETTINGS,
+      ...(state.settings ?? {}),
+    }));
+  }
+
+  async updateSettings(patch: Partial<OperationalSettings>): Promise<OperationalSettings> {
+    return this.transaction((state) => {
+      const next: OperationalSettings = {
+        ...DEFAULT_OPERATIONAL_SETTINGS,
+        ...(state.settings ?? {}),
+        ...patch,
+      };
+      if (next.siaga_threshold <= next.waspada_threshold) {
+        throw new Error("INVALID_THRESHOLDS:Ambang SIAGA harus lebih besar dari WASPADA.");
+      }
+      state.settings = next;
+      return clone(next);
     });
   }
 }

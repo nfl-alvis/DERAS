@@ -1,11 +1,15 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
 import type {
+  AdminAuditEntry,
   Alert,
   CreateZoneRequest,
   DashboardSnapshot,
   IssueType,
   ManagedReportStatus,
+  OfficerAccount,
+  OfficerRole,
+  OperationalSettings,
   Report,
   ReportStatus,
   ReportStatusEntry,
@@ -14,14 +18,18 @@ import type {
   WeatherReading,
   ZoneSnapshot,
 } from "@/types/deras";
+import { DEFAULT_OPERATIONAL_SETTINGS } from "@/lib/demo-data";
 import { distanceMeters, effectiveZoneRadius, nearestZone } from "@/lib/risk";
 import { extensionForMime } from "@/lib/validation";
 import type {
+  AppendAuditInput,
+  CreateOfficerInput,
   CreateReportInput,
   DeliveryRecord,
   DerasRepository,
   ModerateReportInput,
   SimulationResult,
+  UpdateOfficerInput,
 } from "@/lib/repository/types";
 
 const STALE_PENDING_DELIVERY_MS = 2 * 60_000;
@@ -501,5 +509,143 @@ export class SupabaseRepository implements DerasRepository {
       sent_at: status === "sent" ? new Date().toISOString() : null,
     }).eq("alert_id", alertId).eq("channel", "telegram").eq("target", target).eq("status", "pending");
     assertNoError(updateError);
+  }
+
+  private mapSupabaseUser(user: {
+    id: string;
+    email?: string;
+    created_at: string;
+    updated_at?: string;
+    last_sign_in_at?: string | null;
+    banned_until?: string;
+    app_metadata?: Record<string, unknown>;
+    user_metadata?: Record<string, unknown>;
+  }): OfficerAccount {
+    const role: OfficerRole = user.app_metadata?.role === "admin" ? "admin" : "petugas";
+    const name =
+      (typeof user.user_metadata?.name === "string" && user.user_metadata.name.trim()) ||
+      user.email ||
+      "Petugas";
+    const banned = Boolean(user.banned_until && Date.parse(user.banned_until) > Date.now());
+    return {
+      id: user.id,
+      name,
+      email: user.email || "",
+      role,
+      active: !banned,
+      provider: "supabase",
+      created_at: user.created_at,
+      updated_at: user.updated_at || user.created_at,
+      last_login_at: user.last_sign_in_at ?? null,
+    };
+  }
+
+  async listOfficers(): Promise<OfficerAccount[]> {
+    const { data, error } = await this.admin.auth.admin.listUsers({ perPage: 200 });
+    assertNoError(error);
+    return (data?.users ?? []).map((u) => this.mapSupabaseUser(u));
+  }
+
+  async createOfficer(input: CreateOfficerInput): Promise<OfficerAccount> {
+    const { data, error } = await this.admin.auth.admin.createUser({
+      email: input.email.trim().toLowerCase(),
+      password: input.password,
+      email_confirm: true,
+      user_metadata: { name: input.name.trim() },
+      app_metadata: { role: input.role === "admin" ? "admin" : "officer" },
+      ...(input.active === false ? { ban_duration: "87600h" } : {}),
+    });
+    if (error?.message?.toLowerCase().includes("already")) {
+      throw new Error(`DUPLICATE_EMAIL:${input.email.trim().toLowerCase()}`);
+    }
+    assertNoError(error);
+    if (!data?.user) throw new Error("Gagal membuat akun petugas di Supabase Auth.");
+    return this.mapSupabaseUser(data.user);
+  }
+
+  async updateOfficer(id: string, input: UpdateOfficerInput): Promise<OfficerAccount | null> {
+    const update: Record<string, unknown> = {};
+    if (input.email !== undefined) update.email = input.email.trim().toLowerCase();
+    if (input.password) update.password = input.password;
+    if (input.name !== undefined) update.user_metadata = { name: input.name.trim() };
+    if (input.role !== undefined) update.app_metadata = { role: input.role === "admin" ? "admin" : "officer" };
+    if (input.active !== undefined) update.ban_duration = input.active ? "none" : "87600h";
+    const { data, error } = await this.admin.auth.admin.updateUserById(id, update);
+    if (error?.message?.toLowerCase().includes("not found")) return null;
+    assertNoError(error);
+    return data?.user ? this.mapSupabaseUser(data.user) : null;
+  }
+
+  async deleteOfficer(id: string): Promise<boolean> {
+    const { error } = await this.admin.auth.admin.deleteUser(id);
+    if (error?.message?.toLowerCase().includes("not found")) return false;
+    assertNoError(error);
+    return true;
+  }
+
+  async verifyLocalOfficerCredentials(): Promise<OfficerAccount | null> {
+    return null;
+  }
+
+  async listAuditLog(limit = 50): Promise<AdminAuditEntry[]> {
+    try {
+      const { data, error } = await this.admin
+        .from("admin_audit_log")
+        .select("id,actor_id,actor_name,action,target_type,target_id,summary,created_at")
+        .order("created_at", { ascending: false })
+        .limit(Math.min(200, Math.max(1, limit)));
+      if (error || !data) return [];
+      return data as AdminAuditEntry[];
+    } catch {
+      return [];
+    }
+  }
+
+  async appendAuditLog(entry: AppendAuditInput): Promise<AdminAuditEntry> {
+    const fallback: AdminAuditEntry = {
+      id: randomUUID(),
+      ...entry,
+      created_at: new Date().toISOString(),
+    };
+    try {
+      const { data, error } = await this.admin
+        .from("admin_audit_log")
+        .insert(entry)
+        .select("id,actor_id,actor_name,action,target_type,target_id,summary,created_at")
+        .single();
+      if (error || !data) return fallback;
+      return data as AdminAuditEntry;
+    } catch {
+      return fallback;
+    }
+  }
+
+  async getSettings(): Promise<OperationalSettings> {
+    try {
+      const { data, error } = await this.admin
+        .from("operational_settings")
+        .select("default_zone_radius_meters,waspada_threshold,siaga_threshold,weather_cache_minutes,report_rate_limit_max,public_redact_reporter")
+        .eq("id", 1)
+        .maybeSingle();
+      if (error || !data) return { ...DEFAULT_OPERATIONAL_SETTINGS };
+      return { ...DEFAULT_OPERATIONAL_SETTINGS, ...(data as Partial<OperationalSettings>) };
+    } catch {
+      return { ...DEFAULT_OPERATIONAL_SETTINGS };
+    }
+  }
+
+  async updateSettings(patch: Partial<OperationalSettings>): Promise<OperationalSettings> {
+    const current = await this.getSettings();
+    const next: OperationalSettings = { ...current, ...patch };
+    if (next.siaga_threshold <= next.waspada_threshold) {
+      throw new Error("INVALID_THRESHOLDS:Ambang SIAGA harus lebih besar dari WASPADA.");
+    }
+    const { data, error } = await this.admin
+      .from("operational_settings")
+      .upsert({ id: 1, ...next, updated_at: new Date().toISOString() })
+      .select("default_zone_radius_meters,waspada_threshold,siaga_threshold,weather_cache_minutes,report_rate_limit_max,public_redact_reporter")
+      .single();
+    assertNoError(error);
+    return data as OperationalSettings;
   }
 }

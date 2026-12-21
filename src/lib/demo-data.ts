@@ -1,5 +1,25 @@
-import type { Alert, Report, ZoneSnapshot } from "@/types/deras";
+import type {
+  AdminAuditEntry,
+  Alert,
+  OfficerAccount,
+  OperationalSettings,
+  Report,
+  ZoneSnapshot,
+} from "@/types/deras";
 import { calculateZoneRisk } from "@/lib/risk";
+
+export interface StoredOfficerAccount extends OfficerAccount {
+  password_hash: string;
+}
+
+export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
+  default_zone_radius_meters: 1000,
+  waspada_threshold: 4,
+  siaga_threshold: 6,
+  weather_cache_minutes: 15,
+  report_rate_limit_max: 15,
+  public_redact_reporter: true,
+};
 
 export interface LocalState {
   version: 1;
@@ -9,6 +29,9 @@ export interface LocalState {
   zones: ZoneSnapshot[];
   reports: Report[];
   alerts: Alert[];
+  officers?: StoredOfficerAccount[];
+  auditLog?: AdminAuditEntry[];
+  settings?: OperationalSettings;
   deliveries: Array<{
     id: string;
     alert_id: string;

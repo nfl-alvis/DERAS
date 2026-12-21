@@ -202,6 +202,7 @@ export default function RadarDashboard() {
         <OfficerLoginModal
           authMode={officer.authMode}
           keyRequired={officer.keyRequired}
+          hasLocalAccounts={officer.hasLocalAccounts}
           onClose={officer.closeModal}
           onSuccess={() => {
             void officer.refresh();

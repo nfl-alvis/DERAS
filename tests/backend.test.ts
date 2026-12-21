@@ -11,7 +11,9 @@ import { clearWeatherCacheForTest, getBmkgWeather, selectNextThreeHourForecast }
 import { LocalRepository } from "../src/lib/repository/local";
 import { normalizeSupabaseReportRow } from "../src/lib/repository/supabase";
 import { checkRateLimit, checkReportRateLimit, resetRateLimitsForTest } from "../src/lib/rate-limit";
-import { createOfficerSessionToken, isSameOriginRequest, verifyOfficerSessionToken } from "../src/lib/auth";
+import { createOfficerSessionToken, isSameOriginRequest, requireAdmin, OFFICER_COOKIE_NAME, verifyOfficerSessionToken } from "../src/lib/auth";
+import { hashPassword, verifyPassword } from "../src/lib/passwords";
+import { isAdminHost, resolveAdminSubdomainOrigin } from "../src/lib/admin-host";
 import { redactReporterName, projectReportForViewer } from "../src/lib/privacy";
 import { reportsToCsv, reportsToGeoJson } from "../src/features/radar/export-data";
 import { GET as getAlertsRoute } from "../src/app/api/alerts/route";
@@ -627,4 +629,110 @@ test("local repository: createZone persists zone, computes initial risk, and rej
       }),
     /DUPLICATE_ADM4/,
   );
+});
+
+test("admin host routing & password hashing", () => {
+  assert.equal(isAdminHost("admin.localhost:3000"), true);
+  assert.equal(isAdminHost("admin.deras.id"), true);
+  assert.equal(isAdminHost("localhost:3000"), false);
+  assert.equal(isAdminHost("deras.id"), false);
+  assert.equal(resolveAdminSubdomainOrigin("localhost:3000", "http:"), "http://admin.localhost:3000");
+  assert.equal(resolveAdminSubdomainOrigin("deras.id", "https:"), "https://admin.deras.id");
+
+  const hashed = hashPassword("SecretPass123!");
+  assert.ok(hashed.startsWith("scrypt$"));
+  assert.equal(verifyPassword("SecretPass123!", hashed), true);
+  assert.equal(verifyPassword("WrongPass!", hashed), false);
+});
+
+test("admin repository: officer CRUD, scrypt login, disabled rejection, audit log, and settings validation", async (t) => {
+  const dir = await temporaryDirectory(t);
+  const repository = new LocalRepository(dir);
+
+  const created = await repository.createOfficer({
+    name: "Raka Pratama",
+    email: "Raka@DERAS.local",
+    password: "StrongPassword99!",
+    role: "petugas",
+  });
+  assert.equal(created.email, "raka@deras.local");
+  assert.equal("password_hash" in created, false);
+
+  await assert.rejects(
+    () => repository.createOfficer({ name: "Dup", email: "raka@deras.local", password: "StrongPassword99!", role: "petugas" }),
+    /DUPLICATE_EMAIL/,
+  );
+
+  const loginOk = await repository.verifyLocalOfficerCredentials("raka@deras.local", "StrongPassword99!");
+  assert.equal(loginOk?.id, created.id);
+  assert.ok(loginOk?.last_login_at);
+  assert.equal(await repository.verifyLocalOfficerCredentials("raka@deras.local", "WrongPassword"), null);
+
+  await repository.updateOfficer(created.id, { active: false, role: "admin" });
+  assert.equal(await repository.verifyLocalOfficerCredentials("raka@deras.local", "StrongPassword99!"), null);
+
+  await repository.appendAuditLog({
+    actor_id: "admin-1",
+    actor_name: "Admin Utama",
+    action: "officer.update",
+    target_type: "officer",
+    target_id: created.id,
+    summary: "Nonaktifkan akun Raka.",
+  });
+  assert.equal((await repository.listAuditLog(10)).length, 1);
+
+  await assert.rejects(
+    () => repository.updateSettings({ waspada_threshold: 6, siaga_threshold: 5 }),
+    /INVALID_THRESHOLDS/,
+  );
+  const updatedSettings = await repository.updateSettings({ default_zone_radius_meters: 1500 });
+  assert.equal(updatedSettings.default_zone_radius_meters, 1500);
+
+  assert.equal(await repository.deleteOfficer(created.id), true);
+  assert.equal((await repository.listOfficers()).length, 0);
+});
+
+test("admin auth boundary: rejects petugas-only session with 403 and fails closed in production", async (t) => {
+  const prevEnv = process.env.NODE_ENV;
+  const prevAdminKey = process.env.ADMIN_API_KEY;
+  const prevOfficerKey = process.env.OFFICER_API_KEY;
+  const prevAllow = process.env.ALLOW_UNAUTHENTICATED_DEMO;
+  t.after(() => {
+    Object.assign(process.env, { NODE_ENV: prevEnv });
+    if (prevAdminKey === undefined) delete process.env.ADMIN_API_KEY;
+    else process.env.ADMIN_API_KEY = prevAdminKey;
+    if (prevOfficerKey === undefined) delete process.env.OFFICER_API_KEY;
+    else process.env.OFFICER_API_KEY = prevOfficerKey;
+    if (prevAllow === undefined) delete process.env.ALLOW_UNAUTHENTICATED_DEMO;
+    else process.env.ALLOW_UNAUTHENTICATED_DEMO = prevAllow;
+  });
+
+  process.env.OFFICER_API_KEY = "officer-key-for-test-123";
+  process.env.ADMIN_API_KEY = "admin-key-for-test-456";
+  delete process.env.ALLOW_UNAUTHENTICATED_DEMO;
+  Object.assign(process.env, { NODE_ENV: "production" });
+
+  const petugasToken = await createOfficerSessionToken({
+    sub: "p1",
+    name: "Petugas Biasa",
+    role: "petugas",
+    provider: "officer-key",
+  });
+  assert.ok(petugasToken);
+  const res403 = await requireAdmin(
+    new Request("https://admin.deras.local/api/admin/officers", {
+      headers: { cookie: `${OFFICER_COOKIE_NAME}=${encodeURIComponent(petugasToken.token)}` },
+    }),
+    "mengelola akun petugas",
+  );
+  assert.equal(res403.ok, false);
+  if (!res403.ok) assert.equal(res403.response.status, 403);
+
+  delete process.env.ADMIN_API_KEY;
+  const res503 = await requireAdmin(
+    new Request("https://admin.deras.local/api/admin/officers"),
+    "mengelola akun petugas",
+  );
+  assert.equal(res503.ok, false);
+  if (!res503.ok) assert.equal(res503.response.status, 503);
 });

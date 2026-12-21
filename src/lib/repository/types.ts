@@ -1,4 +1,5 @@
 import type {
+  AdminAuditEntry,
   Alert,
   CreateZoneRequest,
   DashboardSnapshot,
@@ -6,6 +7,9 @@ import type {
   IssueType,
   ManagedReportStatus,
   ModerationAction,
+  OfficerAccount,
+  OfficerRole,
+  OperationalSettings,
   Report,
   Severity,
   UpdateZoneRequest,
@@ -47,6 +51,31 @@ export interface ModerateReportInput {
   severity?: Severity;
 }
 
+export interface CreateOfficerInput {
+  name: string;
+  email: string;
+  password: string;
+  role: OfficerRole;
+  active?: boolean;
+}
+
+export interface UpdateOfficerInput {
+  name?: string;
+  email?: string;
+  role?: OfficerRole;
+  active?: boolean;
+  password?: string;
+}
+
+export interface AppendAuditInput {
+  actor_id: string;
+  actor_name: string;
+  action: string;
+  target_type: AdminAuditEntry["target_type"];
+  target_id: string | null;
+  summary: string;
+}
+
 export interface DerasRepository {
   readonly mode: "local" | "supabase";
   snapshot(): Promise<DashboardSnapshot>;
@@ -85,6 +114,15 @@ export interface DerasRepository {
     status: "sent" | "failed",
     error?: string,
   ): Promise<void>;
+  listOfficers(): Promise<OfficerAccount[]>;
+  createOfficer(input: CreateOfficerInput): Promise<OfficerAccount>;
+  updateOfficer(id: string, input: UpdateOfficerInput): Promise<OfficerAccount | null>;
+  deleteOfficer(id: string): Promise<boolean>;
+  verifyLocalOfficerCredentials(email: string, password: string): Promise<OfficerAccount | null>;
+  listAuditLog(limit?: number): Promise<AdminAuditEntry[]>;
+  appendAuditLog(entry: AppendAuditInput): Promise<AdminAuditEntry>;
+  getSettings(): Promise<OperationalSettings>;
+  updateSettings(patch: Partial<OperationalSettings>): Promise<OperationalSettings>;
 }
 
 export function newInAppAlertCount(before: Alert[], after: Alert[]): number {

@@ -10,6 +10,7 @@ export function useOfficerSession() {
   const [session, setSession] = useState<OfficerSession | null>(null);
   const [authMode, setAuthMode] = useState<"supabase" | "key" | "demo-open">("demo-open");
   const [keyRequired, setKeyRequired] = useState(false);
+  const [hasLocalAccounts, setHasLocalAccounts] = useState(false);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -21,6 +22,7 @@ export function useOfficerSession() {
       setSession(body.session);
       setAuthMode(body.authMode);
       setKeyRequired(body.keyRequired);
+      setHasLocalAccounts(Boolean(body.hasLocalAccounts));
     } finally {
       setLoading(false);
     }
@@ -41,6 +43,7 @@ export function useOfficerSession() {
     authenticated: Boolean(session),
     authMode,
     keyRequired,
+    hasLocalAccounts,
     loading,
     modalOpen,
     openModal: () => setModalOpen(true),
@@ -80,12 +83,15 @@ export function OfficerAuthButton({ session, loading, onOpen, onLogout }: Office
 interface OfficerLoginModalProps {
   authMode: "supabase" | "key" | "demo-open";
   keyRequired: boolean;
+  hasLocalAccounts?: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }
 
-export function OfficerLoginModal({ authMode, keyRequired, onClose, onSuccess }: OfficerLoginModalProps) {
-  const [tab, setTab] = useState<"key" | "supabase">(authMode === "supabase" ? "supabase" : "key");
+export function OfficerLoginModal({ authMode, keyRequired, hasLocalAccounts = false, onClose, onSuccess }: OfficerLoginModalProps) {
+  const [tab, setTab] = useState<"key" | "supabase" | "local-account">(
+    authMode === "supabase" ? "supabase" : hasLocalAccounts ? "local-account" : "key",
+  );
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -108,7 +114,9 @@ export function OfficerLoginModal({ authMode, keyRequired, onClose, onSuccess }:
       const payload =
         tab === "supabase"
           ? { mode: "supabase", email: email.trim(), password }
-          : { mode: keyRequired ? "key" : "demo", name: name.trim() || undefined, password: password || undefined };
+          : tab === "local-account"
+            ? { mode: "local-account", email: email.trim(), password }
+            : { mode: keyRequired ? "key" : "demo", name: name.trim() || undefined, password: password || undefined };
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -137,18 +145,22 @@ export function OfficerLoginModal({ authMode, keyRequired, onClose, onSuccess }:
           </button>
         </header>
         <form className={styles.authForm} onSubmit={handleSubmit}>
-          {authMode === "supabase" && (
-            <div className={styles.authTabs} role="tablist" aria-label="Metode masuk petugas">
+          <div className={styles.authTabs} role="tablist" aria-label="Metode masuk petugas">
+            {authMode === "supabase" ? (
               <button type="button" role="tab" aria-selected={tab === "supabase"} className={tab === "supabase" ? styles.authTabActive : styles.authTab} onClick={() => setTab("supabase")}>
                 Akun Supabase
               </button>
-              <button type="button" role="tab" aria-selected={tab === "key"} className={tab === "key" ? styles.authTabActive : styles.authTab} onClick={() => setTab("key")}>
-                Kunci Petugas
+            ) : (
+              <button type="button" role="tab" aria-selected={tab === "local-account"} className={tab === "local-account" ? styles.authTabActive : styles.authTab} onClick={() => setTab("local-account")}>
+                Akun Petugas
               </button>
-            </div>
-          )}
+            )}
+            <button type="button" role="tab" aria-selected={tab === "key"} className={tab === "key" ? styles.authTabActive : styles.authTab} onClick={() => setTab("key")}>
+              {keyRequired ? "Kunci Petugas" : "Mode Demo"}
+            </button>
+          </div>
 
-          {tab === "supabase" ? (
+          {tab === "supabase" || tab === "local-account" ? (
             <>
               <label>
                 <span>Email petugas</span>
@@ -158,6 +170,9 @@ export function OfficerLoginModal({ authMode, keyRequired, onClose, onSuccess }:
                 <span>Kata sandi</span>
                 <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
               </label>
+              {tab === "local-account" && !hasLocalAccounts && (
+                <p className={styles.authHint}>Belum ada akun petugas. Buat lewat konsol admin (`admin.localhost:3000` atau `/admin`).</p>
+              )}
             </>
           ) : (
             <>
