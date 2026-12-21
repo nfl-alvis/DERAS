@@ -6,16 +6,21 @@ import L, { type LatLngBoundsExpression } from "leaflet";
 import { Circle, MapContainer, Marker, Popup, TileLayer, useMap, ZoomControl } from "react-leaflet";
 import { ArrowRight, CloudRain, LocateFixed, ShieldCheck } from "lucide-react";
 import { MalangRegionLayer } from "@/components/malang-region-layer";
+import type { KelurahanProperties } from "@/lib/malang-boundaries";
 import { RISK_COLORS, type Report, type ZoneSnapshot } from "@/types/deras";
 import { issueLabel } from "./formatters";
 import styles from "./radar.module.css";
 import "leaflet/dist/leaflet.css";
 
+const BASEMAP_STORAGE_KEY = "deras.basemap.v1";
+
 interface RadarMapProps {
   zones: ZoneSnapshot[];
   reports: Report[];
   selectedZoneId: string | null;
+  highlightedAdm4?: string | null;
   onSelectZone: (id: string) => void;
+  onSelectUnmonitored?: (kelurahan: KelurahanProperties) => void;
   onOpenReport: (report: Report) => void;
 }
 
@@ -124,12 +129,26 @@ function FitZonesButton({ zones }: { zones: ZoneSnapshot[] }) {
   );
 }
 
-export default function RadarMap({ zones, reports, selectedZoneId, onSelectZone, onOpenReport }: RadarMapProps) {
+export default function RadarMap({ zones, reports, selectedZoneId, highlightedAdm4 = null, onSelectZone, onSelectUnmonitored, onOpenReport }: RadarMapProps) {
   const defaultCenter: [number, number] = [Number(process.env.NEXT_PUBLIC_DEFAULT_MAP_LAT) || -7.9839, Number(process.env.NEXT_PUBLIC_DEFAULT_MAP_LNG) || 112.6214];
   const defaultZoom = Number(process.env.NEXT_PUBLIC_DEFAULT_MAP_ZOOM) || 13;
-  const [basemap, setBasemap] = useState<BasemapKey>("dark");
+  const [basemap, setBasemap] = useState<BasemapKey>(() => {
+    if (typeof window === "undefined") return "dark";
+    const saved = window.localStorage.getItem(BASEMAP_STORAGE_KEY);
+    return saved === "dark" || saved === "street" || saved === "satellite" ? saved : "dark";
+  });
   const [mapError, setMapError] = useState(false);
   const errorCountRef = useRef(0);
+  const persistBasemap = (next: BasemapKey) => {
+    errorCountRef.current = 0;
+    setMapError(false);
+    setBasemap(next);
+    try {
+      window.localStorage.setItem(BASEMAP_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage errors in restricted browsing modes.
+    }
+  };
   const reportIcons = useMemo(() => ({
     ringan: L.divIcon({ className: styles.reportIcon, html: '<span class="report-dot report-dot--low"></span>', iconSize: [44, 44], iconAnchor: [22, 22], popupAnchor: [0, -18] }),
     sedang: L.divIcon({ className: styles.reportIcon, html: '<span class="report-dot report-dot--medium"></span>', iconSize: [44, 44], iconAnchor: [22, 22], popupAnchor: [0, -19] }),
@@ -167,18 +186,16 @@ export default function RadarMap({ zones, reports, selectedZoneId, onSelectZone,
         <MapEffects zones={zones} selectedZoneId={selectedZoneId} />
         <LayerSwitcherControl
           basemap={basemap}
-          onChange={(next) => {
-            errorCountRef.current = 0;
-            setMapError(false);
-            setBasemap(next);
-          }}
+          onChange={persistBasemap}
         />
         <FitZonesButton zones={zones} />
         <MalangRegionLayer
           zones={zones}
           selectedZoneId={selectedZoneId}
+          highlightedAdm4={highlightedAdm4}
           basemap={basemap}
           onSelectZone={(zoneId) => onSelectZone(zoneId)}
+          onClickUnmonitored={(_latlng, props) => onSelectUnmonitored?.(props)}
           showLabels
         />
         {zones

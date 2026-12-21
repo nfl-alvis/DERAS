@@ -38,6 +38,9 @@ export async function GET(request: Request): Promise<Response> {
         gemini: Boolean(process.env.GEMINI_API_KEY?.trim()),
         bmkg: true,
         telegram: telegramConfigured(),
+        upstashRedis: Boolean(
+          process.env.UPSTASH_REDIS_REST_URL?.trim() && process.env.UPSTASH_REDIS_REST_TOKEN?.trim(),
+        ),
         officerKey: Boolean(process.env.OFFICER_API_KEY?.trim()),
         adminKey: Boolean(process.env.ADMIN_API_KEY?.trim()),
         demoKey: Boolean(process.env.DEMO_SIMULATION_KEY?.trim()),

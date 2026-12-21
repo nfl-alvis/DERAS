@@ -51,6 +51,18 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   .quick-launch a { padding: 6px 10px; font-size: 11px; }
 }
 
+/* Remove browser default SVG focus rectangle box on Leaflet polygons when tapped/clicked */
+.leaflet-container {
+  -webkit-tap-highlight-color: transparent;
+}
+.leaflet-container path.leaflet-interactive:focus,
+.leaflet-container path.leaflet-interactive:focus-visible,
+.leaflet-container svg:focus,
+.leaflet-container .leaflet-interactive:focus,
+.leaflet-container .leaflet-interactive:focus-visible {
+  outline: none !important;
+}
+
 /* Shared Kota Malang choropleth boundary labels & tooltips */
 .deras-region-label-wrap {
   border: 0 !important;

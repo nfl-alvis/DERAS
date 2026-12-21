@@ -42,6 +42,53 @@ export function matchZoneForFeature(
   return zones.find((zone) => normalizeName(zone.name) === target) ?? null;
 }
 
+function pointInRing(lng: number, lat: number, ring: GeoJSON.Position[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    const intersects = yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi || 1e-12) + xi;
+    if (intersects) inside = !inside;
+  }
+  return inside;
+}
+
+/** Tests whether a lat/lng point falls inside a GeoJSON Polygon or MultiPolygon (with holes). */
+export function pointInGeometry(
+  lat: number,
+  lng: number,
+  geometry: GeoJSON.Polygon | GeoJSON.MultiPolygon | GeoJSON.MultiLineString,
+): boolean {
+  if (geometry.type === "Polygon") {
+    const [outer, ...holes] = geometry.coordinates;
+    if (!outer || !pointInRing(lng, lat, outer)) return false;
+    return !holes.some((hole) => pointInRing(lng, lat, hole));
+  }
+  if (geometry.type === "MultiPolygon") {
+    return geometry.coordinates.some(([outer, ...holes]) => {
+      if (!outer || !pointInRing(lng, lat, outer)) return false;
+      return !holes.some((hole) => pointInRing(lng, lat, hole));
+    });
+  }
+  return false;
+}
+
+/** Finds the exact Kota Malang kelurahan polygon containing the given lat/lng coordinate. */
+export function findKelurahanContainingPoint(
+  lat: number,
+  lng: number,
+  features: Array<GeoFeature<KelurahanProperties>>,
+): KelurahanProperties | null {
+  for (const feature of features) {
+    if (pointInGeometry(lat, lng, feature.geometry)) {
+      return feature.properties;
+    }
+  }
+  return null;
+}
+
 let cachedPromise: Promise<{
   kelurahan: GeoFeatureCollection<KelurahanProperties>;
   kecamatan: GeoFeatureCollection<KecamatanProperties>;

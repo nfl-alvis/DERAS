@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { Component, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Environment } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -10,6 +10,7 @@ import { FixedGrate } from "./fixed-grate";
 import { DrainageAtmosphere } from "./atmosphere";
 import { DRAINAGE } from "./scene-contract";
 import { clonePbrSet, disposePbrSet, useDrainageTextures, type DrainageTextureLibrary } from "./use-pbr-textures";
+import { getWibLightingPreset, type WibLightingPreset } from "./wib-lighting";
 
 const MATERIAL = {
   stormMist: "#132229",
@@ -411,34 +412,51 @@ class EnvironmentBoundary extends Component<{ children: ReactNode }, { failed: b
   }
 }
 
+function ExposureSync({ exposure }: { exposure: number }) {
+  useFrame((state) => {
+    if (Math.abs(state.gl.toneMappingExposure - exposure) > 0.001) {
+      state.gl.toneMappingExposure = exposure;
+    }
+  });
+  return null;
+}
+
 export function CinematicModel({ progress, reducedMotion, onFirstFrame }: SceneProps) {
   const { library, anisotropy } = useDrainageTextures();
+  const [lighting, setLighting] = useState<WibLightingPreset>(() => getWibLightingPreset());
+
+  useEffect(() => {
+    const sync = () => setLighting(getWibLightingPreset());
+    const interval = window.setInterval(sync, 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   return (
     <>
+      <ExposureSync exposure={lighting.exposure} />
       <CinematicCamera progress={progress} reducedMotion={reducedMotion} onFirstFrame={onFirstFrame} />
-      <color attach="background" args={[MATERIAL.stormMist]} />
-      <fogExp2 attach="fog" args={[MATERIAL.stormMist, 0.038]} />
+      <color attach="background" args={[lighting.skyColor]} />
+      <fogExp2 attach="fog" args={[lighting.fogColor, lighting.fogDensity]} />
       <EnvironmentBoundary>
         <Suspense fallback={null}>
           <Environment
             files="/hdri/approaching_storm_1k.hdr"
-            background
+            background={lighting.showHdriBackground}
             backgroundBlurriness={0.035}
-            environmentIntensity={0.85}
+            environmentIntensity={lighting.envIntensity}
             resolution={256}
             frames={1}
           />
         </Suspense>
       </EnvironmentBoundary>
 
-      {/* Moody overcast storm key + cool skylight bounce + warm portal contrast */}
-      <hemisphereLight args={["#aec5cf", "#23302b", 0.78]} />
+      {/* Time-of-day WIB (Asia/Jakarta) storm lighting */}
+      <hemisphereLight args={[lighting.hemiSky, lighting.hemiGround, lighting.hemiIntensity]} />
       <directionalLight
         castShadow
-        color="#e4edf2"
-        intensity={2.45}
-        position={[-7, 13, 11]}
+        color={lighting.keyColor}
+        intensity={lighting.keyIntensity}
+        position={lighting.keyPosition}
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
         shadow-radius={3}
@@ -450,18 +468,18 @@ export function CinematicModel({ progress, reducedMotion, onFirstFrame }: SceneP
         shadow-camera-top={11}
         shadow-camera-bottom={-11}
       />
-      {/* Cool storm daylight spilling in from the exit mouth */}
+      {/* Directional rim spilling in from the exit mouth */}
       <directionalLight
-        color="#b8d4de"
-        intensity={1.45}
+        color={lighting.exitRimColor}
+        intensity={lighting.exitRimIntensity}
         position={[3, 6, -18]}
       />
-      {/* Subtle wet teal reflection bounce inside the culvert */}
-      <pointLight position={[0, -0.2, 4.4]} color="#7ab6c4" intensity={2.4} distance={12} decay={2} />
-      <pointLight position={[-0.2, 0.6, -10.8]} color="#b4d3dc" intensity={3.4} distance={16} decay={2} />
+      {/* Wet culvert bounce + warm sodium glow at dusk/night */}
+      <pointLight position={[0, -0.2, 4.4]} color={lighting.waterBounceColor} intensity={lighting.waterBounceIntensity} distance={12} decay={2} />
+      <pointLight position={[-0.2, 0.6, -10.8]} color={lighting.exitBounceColor} intensity={lighting.exitBounceIntensity} distance={16} decay={2} />
 
       <ConcreteCulvert textures={library} anisotropy={anisotropy} />
-      <UrbanDiorama textures={library} anisotropy={anisotropy} />
+      <UrbanDiorama textures={library} anisotropy={anisotropy} lighting={lighting} />
       <FixedGrate rustyMetal={library.rustyMetal} concrete={library.concrete} anisotropy={anisotropy} />
       <DrainageAtmosphere />
       <ReportMarker />

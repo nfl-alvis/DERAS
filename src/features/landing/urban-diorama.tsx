@@ -7,6 +7,7 @@ import { ChannelWater } from "./channel-water";
 import { FlowingDebris } from "./floating-debris";
 import { DRAINAGE } from "./scene-contract";
 import { clonePbrSet, disposePbrSet, type DrainageTextureLibrary } from "./use-pbr-textures";
+import type { WibLightingPreset } from "./wib-lighting";
 import * as THREE from "three";
 
 type Point = [number, number, number];
@@ -512,9 +513,11 @@ function TropicalTree({
 function ExitTrussBridge({
   textures,
   anisotropy,
+  lighting,
 }: {
   textures: DrainageTextureLibrary;
   anisotropy: number;
+  lighting: WibLightingPreset;
 }) {
   const concrete = useMemo(() => clonePbrSet(textures.concrete, 2.6, 1.8, anisotropy), [anisotropy, textures.concrete]);
   const rusty = useMemo(() => clonePbrSet(textures.rustyMetal, 2.4, 0.8, anisotropy), [anisotropy, textures.rustyMetal]);
@@ -607,11 +610,11 @@ function ExitTrussBridge({
         name: "Sodium bridge lamp",
         color: "#ffe4b5",
         emissive: "#f0a943",
-        emissiveIntensity: 2.1,
+        emissiveIntensity: lighting.lampEmissive,
         roughness: 0.15,
       }),
     };
-  }, [concrete, rusty, wetPlaster]);
+  }, [concrete, lighting.lampEmissive, rusty, wetPlaster]);
 
   useEffect(
     () => () => {
@@ -782,8 +785,8 @@ function ExitTrussBridge({
             <boxGeometry args={[0.24, 0.055, 0.18]} />
           </mesh>
           <mesh position={[0, 1.15, 0.54]}>
-            <sphereGeometry args={[0.38, 12, 10]} />
-            <meshBasicMaterial color="#f5bd60" transparent opacity={0.14} depthWrite={false} blending={THREE.AdditiveBlending} />
+            <sphereGeometry args={[0.48, 12, 10]} />
+            <meshBasicMaterial color="#f5bd60" transparent opacity={lighting.lampGlowOpacity} depthWrite={false} blending={THREE.AdditiveBlending} />
           </mesh>
         </group>
       ))}
@@ -792,7 +795,7 @@ function ExitTrussBridge({
 }
 
 /** Exit riverbank stone revetments, stepped maintenance stairs, flood staff gauge, real trees & city skyline. */
-function ExitEnvironment({ textures, anisotropy }: { textures: DrainageTextureLibrary; anisotropy: number }) {
+function ExitEnvironment({ textures, anisotropy, lighting }: { textures: DrainageTextureLibrary; anisotropy: number; lighting: WibLightingPreset }) {
   const stoneBank = useMemo(() => clonePbrSet(textures.mossyStone, 6, 2.4, anisotropy), [anisotropy, textures.mossyStone]);
   const concrete = useMemo(() => clonePbrSet(textures.concrete, 2.8, 1.2, anisotropy), [anisotropy, textures.concrete]);
   const gaugeTex = useMemo(() => makeStaffGaugeTexture(), []);
@@ -856,7 +859,7 @@ function ExitEnvironment({ textures, anisotropy }: { textures: DrainageTextureLi
         name: "Warm distant apartment window",
         color: "#f2cd8c",
         emissive: "#e3a54c",
-        emissiveIntensity: 0.9,
+        emissiveIntensity: lighting.windowEmissive,
         roughness: 0.3,
       }),
       dischargeFoam: new THREE.MeshBasicMaterial({
@@ -866,7 +869,7 @@ function ExitEnvironment({ textures, anisotropy }: { textures: DrainageTextureLi
         depthWrite: false,
       }),
     }),
-    [concrete, foliageTex, gaugeTex, stoneBank],
+    [concrete, foliageTex, gaugeTex, lighting.windowEmissive, stoneBank],
   );
 
   useEffect(
@@ -955,7 +958,7 @@ function ExitEnvironment({ textures, anisotropy }: { textures: DrainageTextureLi
       </mesh>
 
       {/* Detailed Steel Warren-Truss Pedestrian & Utility Bridge */}
-      <ExitTrussBridge textures={textures} anisotropy={anisotropy} />
+      <ExitTrussBridge textures={textures} anisotropy={anisotropy} lighting={lighting} />
 
       {/* Grounded multi-cluster tropical riverside trees framing the bridge & distant channel */}
       {[
@@ -1011,7 +1014,7 @@ function ExitEnvironment({ textures, anisotropy }: { textures: DrainageTextureLi
 }
 
 /** Refined street-level shophouse blocks framing the wet overpass road. */
-function Windows({ width = 1.25, floors = 2 }: { width?: number; floors?: number }) {
+function Windows({ width = 1.25, floors = 2, emissiveIntensity = 0.28 }: { width?: number; floors?: number; emissiveIntensity?: number }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const count = floors * 4;
   useEffect(() => {
@@ -1040,13 +1043,13 @@ function Windows({ width = 1.25, floors = 2 }: { width?: number; floors?: number
   return (
     <instancedMesh ref={ref} args={[undefined, undefined, count]} frustumCulled={false}>
       <boxGeometry args={[0.29, 0.4, 0.025]} />
-      <meshStandardMaterial color="#f5e6c8" emissive="#4d3d20" emissiveIntensity={0.28} roughness={0.18} metalness={0.55} />
+      <meshStandardMaterial color="#f5e6c8" emissive="#e5a94e" emissiveIntensity={emissiveIntensity} roughness={0.18} metalness={0.55} />
     </instancedMesh>
   );
 }
 
-function Building({ position, height, color, roof }: {
-  position: Point; height: number; color: string; roof: string;
+function Building({ position, height, color, roof, windowEmissive }: {
+  position: Point; height: number; color: string; roof: string; windowEmissive: number;
 }) {
   const floors = Math.max(2, Math.round(height / 0.8));
   return (
@@ -1059,7 +1062,7 @@ function Building({ position, height, color, roof }: {
         <meshStandardMaterial color={roof} roughness={0.72} />
       </mesh>
       <group scale={[1 / 0.72, 1, 1]}>
-        <Windows floors={floors} />
+        <Windows floors={floors} emissiveIntensity={windowEmissive} />
       </group>
       <mesh position={[0.33, height + 0.25, -0.19]} castShadow>
         <cylinderGeometry args={[0.2, 0.2, 0.28, 16]} />
@@ -1073,7 +1076,7 @@ function Building({ position, height, color, roof }: {
   );
 }
 
-function StreetLamp({ position }: { position: Point }) {
+function StreetLamp({ position, emissiveIntensity }: { position: Point; emissiveIntensity: number }) {
   return (
     <group position={position}>
       <mesh position={[0, 0.72, 0]} castShadow>
@@ -1086,7 +1089,7 @@ function StreetLamp({ position }: { position: Point }) {
       </mesh>
       <mesh position={[0.29, 1.35, 0]}>
         <boxGeometry args={[0.16, 0.04, 0.09]} />
-        <meshStandardMaterial color="#ffe4aa" emissive="#f4b350" emissiveIntensity={1.65} roughness={0.18} />
+        <meshStandardMaterial color="#ffe4aa" emissive="#f4b350" emissiveIntensity={emissiveIntensity} roughness={0.18} />
       </mesh>
     </group>
   );
@@ -1094,7 +1097,7 @@ function StreetLamp({ position }: { position: Point }) {
 
 const ASPHALT_NORMAL_SCALE = new THREE.Vector2(1.15, 1.15);
 
-function CityStreet({ textures, anisotropy }: { textures: DrainageTextureLibrary; anisotropy: number }) {
+function CityStreet({ textures, anisotropy, lighting }: { textures: DrainageTextureLibrary; anisotropy: number; lighting: WibLightingPreset }) {
   const asphalt = useMemo(() => clonePbrSet(textures.asphalt, 3.2, 2.4, anisotropy), [anisotropy, textures.asphalt]);
   useEffect(() => () => disposePbrSet(asphalt), [asphalt]);
 
@@ -1142,27 +1145,27 @@ function CityStreet({ textures, anisotropy }: { textures: DrainageTextureLibrary
           <meshStandardMaterial color="#3c4b4f" roughness={0.44} metalness={0.76} />
         </mesh>
       ))}
-      <Building position={[-4.65, STREET, -3.8]} height={2.85} color="#7c7c71" roof="#4f433c" />
-      <Building position={[-4.65, STREET, -0.9]} height={1.9} color="#6d7c77" roof="#39494c" />
-      <Building position={[-4.65, STREET, 1.9]} height={2.35} color="#827167" roof="#5a453c" />
-      <Building position={[4.65, STREET, -4.0]} height={2.5} color="#77796e" roof="#56433b" />
-      <Building position={[4.65, STREET, -1.1]} height={3.25} color="#64747d" roof="#36464e" />
-      <Building position={[4.65, STREET, 1.8]} height={1.85} color="#737c75" roof="#485350" />
+      <Building position={[-4.65, STREET, -3.8]} height={2.85} color="#7c7c71" roof="#4f433c" windowEmissive={lighting.windowEmissive * 0.5} />
+      <Building position={[-4.65, STREET, -0.9]} height={1.9} color="#6d7c77" roof="#39494c" windowEmissive={lighting.windowEmissive * 0.5} />
+      <Building position={[-4.65, STREET, 1.9]} height={2.35} color="#827167" roof="#5a453c" windowEmissive={lighting.windowEmissive * 0.5} />
+      <Building position={[4.65, STREET, -4.0]} height={2.5} color="#77796e" roof="#56433b" windowEmissive={lighting.windowEmissive * 0.5} />
+      <Building position={[4.65, STREET, -1.1]} height={3.25} color="#64747d" roof="#36464e" windowEmissive={lighting.windowEmissive * 0.5} />
+      <Building position={[4.65, STREET, 1.8]} height={1.85} color="#737c75" roof="#485350" windowEmissive={lighting.windowEmissive * 0.5} />
       {lamps.map(([x, z]) => (
-        <StreetLamp key={`${x}-${z}`} position={[x, STREET, z]} />
+        <StreetLamp key={`${x}-${z}`} position={[x, STREET, z]} emissiveIntensity={lighting.lampEmissive} />
       ))}
     </group>
   );
 }
 
-export function UrbanDiorama({ textures, anisotropy }: { textures: DrainageTextureLibrary; anisotropy: number }) {
+export function UrbanDiorama({ textures, anisotropy, lighting }: { textures: DrainageTextureLibrary; anisotropy: number; lighting: WibLightingPreset }) {
   return (
     <group>
       <RiverBed textures={textures} anisotropy={anisotropy} />
       <BankBoulders textures={textures} anisotropy={anisotropy} />
       <OverhangingFerns />
-      <ExitEnvironment textures={textures} anisotropy={anisotropy} />
-      <CityStreet textures={textures} anisotropy={anisotropy} />
+      <ExitEnvironment textures={textures} anisotropy={anisotropy} lighting={lighting} />
+      <CityStreet textures={textures} anisotropy={anisotropy} lighting={lighting} />
       <ChannelWater />
       <FlowingDebris />
     </group>

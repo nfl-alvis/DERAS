@@ -242,6 +242,28 @@
 }
 .zonePicker select:hover, .select:hover, .keyInput:hover { border-color: var(--radar-blue); }
 .mapWorkspace { position: relative; display: flex; min-height: 480px; flex: 1; flex-direction: column; border-top: 1px solid var(--radar-line); border-bottom: 1px solid var(--radar-line); }
+.mapToolbarRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--radar-line); background: #0c1419; }
+.statusFilterGroup { display: flex; flex-wrap: wrap; gap: 4px; }
+.statusFilterBtn, .statusFilterActive { min-height: 32px; padding: 0 10px; border: 1px solid #2f424c; border-radius: 3px; background: transparent; color: var(--radar-muted); font-size: 11px; font-weight: 600; cursor: pointer; }
+.statusFilterBtn:hover { color: var(--radar-text-strong); border-color: #4f6a78; }
+.statusFilterActive { background: var(--radar-text-strong); color: #0b1012; border-color: var(--radar-text-strong); }
+.kelSearchBox { position: relative; display: flex; align-items: center; gap: 7px; min-width: min(260px, 100%); flex: 0 1 280px; border: 1px solid #354b56; border-radius: 3px; background: #101c23; padding: 0 10px; transition: border-color 140ms ease, box-shadow 140ms ease; }
+.kelSearchBox:focus-within { border-color: #38bdf8; box-shadow: 0 0 0 2px rgb(56 189 248 / 22%); }
+.kelSearchBox svg { flex: none; color: var(--radar-muted); }
+.kelSearchBox input { width: 100%; height: 34px; border: 0; background: transparent; color: var(--radar-text-strong); font-size: 12px; outline: none !important; box-shadow: none !important; }
+.kelSearchBox input:focus, .kelSearchBox input:focus-visible { outline: none !important; box-shadow: none !important; }
+.kelSearchResults { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 1200; margin: 0; padding: 4px; list-style: none; border: 1px solid #415966; border-radius: 4px; background: #0e1920; box-shadow: 0 14px 30px #000a; }
+.kelSearchResults button { display: grid; width: 100%; text-align: left; padding: 7px 9px; border: 0; border-radius: 3px; background: transparent; color: var(--radar-text-strong); cursor: pointer; }
+.kelSearchResults button:hover { background: #1a2c36; }
+.kelSearchResults strong { font-size: 12px; }
+.kelSearchResults span { font-size: 11px; color: var(--radar-muted); }
+.unmonitoredBanner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-top: 1px solid #2b4c5e; background: #0f202a; color: var(--radar-text-strong); font-size: 12px; }
+.unmonitoredBanner strong { display: block; font-size: 13px; }
+.unmonitoredBanner span { color: #b7ccd6; font-size: 11px; }
+.unmonitoredActions { display: flex; align-items: center; gap: 6px; }
+.activateZoneBtn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 11px; border: 1px solid #38bdf8; border-radius: 3px; background: rgb(56 189 248 / 14%); color: #e0f2fe; font-size: 11px; font-weight: 650; cursor: pointer; }
+.activateZoneBtn:hover { background: rgb(56 189 248 / 24%); }
+.dismissUnmonitoredBtn { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid #354b56; border-radius: 3px; background: transparent; color: var(--radar-muted); cursor: pointer; }
 .mapFrame { display: flex; min-height: 0; flex: 1; flex-direction: column; background: #101a21; }
 .map { width: 100%; min-height: 460px; flex: 1; background: #111d25; font-family: var(--font-work-sans), sans-serif; font-size: 13px; }
 .map :global(.leaflet-control-zoom) { overflow: hidden; border: 1px solid #435d6b !important; border-radius: 6px !important; box-shadow: 0 4px 15px #0005 !important; }
@@ -771,8 +793,8 @@
   .statusSummary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
   .situationHeading h1 { font-size: 29px; }
   .situationTime { margin-left: 0; padding-left: 8px; }
-  .statusSummary > span { width: auto; flex-wrap: wrap; gap: 4px 6px; border: 0; padding: 4px 8px !important; font-size: 11px; }
-  .statusSummary strong { min-width: 0; font-size: 17px; }
+  .statusSummary > span { width: auto; flex-wrap: nowrap; white-space: nowrap; align-items: center; gap: 5px; border: 0; padding: 4px 6px !important; font-size: 10.5px; }
+  .statusSummary strong { min-width: 0; font-size: 16px; }
   .mapPanel { height: auto; min-height: 0; border-radius: 8px; }
   .mapPanelHeader { padding: 15px 14px; }
   .mapWorkspace { min-height: 470px; }

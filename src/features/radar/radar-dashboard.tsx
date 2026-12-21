@@ -3,8 +3,9 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
-import { ArrowRight, CloudRain, Database, LoaderCircle, MapPin, Radar, RefreshCw, ShieldAlert, TriangleAlert, Waves, X } from "lucide-react";
-import type { Report } from "@/types/deras";
+import { ArrowRight, CloudRain, Database, LoaderCircle, MapPin, MapPinPlus, Radar, RefreshCw, Search, ShieldAlert, TriangleAlert, Waves, X } from "lucide-react";
+import { loadMalangBoundaries, type KelurahanProperties } from "@/lib/malang-boundaries";
+import type { Report, RiskStatus } from "@/types/deras";
 import AlertCenter from "./alert-center";
 import { OfficerAuthButton, OfficerLoginModal, useOfficerSession } from "./officer-auth";
 import { CurrentZoneRail } from "./operations-panels";
@@ -26,11 +27,37 @@ export default function RadarDashboard() {
   const officer = useOfficerSession();
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [selectedReport, setSelectedReport] = useState<Report | null>(null);
+  const [statusFilter, setStatusFilter] = useState<"semua" | RiskStatus>("semua");
+  const [regionQuery, setRegionQuery] = useState("");
+  const [allKelurahan, setAllKelurahan] = useState<KelurahanProperties[]>([]);
+  const [pendingKelurahan, setPendingKelurahan] = useState<KelurahanProperties | null>(null);
+  const [prefillZone, setPrefillZone] = useState<KelurahanProperties | null>(null);
   const closeReport = useCallback(() => setSelectedReport(null), []);
+  const clearPrefill = useCallback(() => setPrefillZone(null), []);
   const zones = useMemo(() => snapshot?.zones ?? [], [snapshot]);
   const reports = useMemo(() => snapshot?.reports ?? [], [snapshot]);
   const alerts = useMemo(() => snapshot?.alerts ?? [], [snapshot]);
   const orderedZones = useMemo(() => [...zones].sort((a, b) => b.risk_score - a.risk_score || b.report_weight - a.report_weight || a.name.localeCompare(b.name)), [zones]);
+  const filteredZones = useMemo(
+    () => (statusFilter === "semua" ? orderedZones : orderedZones.filter((z) => z.status === statusFilter)),
+    [orderedZones, statusFilter],
+  );
+  const searchMatches = useMemo(() => {
+    const q = regionQuery.trim().toLowerCase();
+    if (!q || allKelurahan.length === 0) return [];
+    return allKelurahan
+      .filter((k) => k.name.toLowerCase().includes(q) || k.district.toLowerCase().includes(q) || k.adm4_code.includes(q))
+      .slice(0, 6);
+  }, [allKelurahan, regionQuery]);
+  const handleSelectUnmonitored = useCallback((kel: KelurahanProperties) => {
+    setPendingKelurahan(kel);
+  }, []);
+  const loadKelurahanIndex = useCallback(() => {
+    if (allKelurahan.length > 0) return;
+    void loadMalangBoundaries().then((loaded) => {
+      if (loaded) setAllKelurahan(loaded.kelurahan.features.map((f) => f.properties));
+    });
+  }, [allKelurahan.length]);
   const effectiveSelectedZoneId = zones.some((zone) => zone.id === selectedZoneId) ? selectedZoneId : orderedZones[0]?.id ?? null;
   const selectedZone = zones.find((zone) => zone.id === effectiveSelectedZoneId);
   const selectedReportZone = selectedReport?.zone_id ? zones.find((zone) => zone.id === selectedReport.zone_id) : undefined;
@@ -137,8 +164,102 @@ export default function RadarDashboard() {
                 </select>
               </div>
             </div>
+            <div className={styles.mapToolbarRow}>
+              <div className={styles.statusFilterGroup} role="group" aria-label="Filter status zona">
+                {(["semua", "aman", "waspada", "siaga"] as const).map((status) => (
+                  <button
+                    key={status}
+                    type="button"
+                    aria-pressed={statusFilter === status}
+                    className={statusFilter === status ? styles.statusFilterActive : styles.statusFilterBtn}
+                    onClick={() => setStatusFilter(status)}
+                  >
+                    {status === "semua" ? `Semua (${zones.length})` : status === "aman" ? `Aman (${safeCount})` : status === "waspada" ? `Waspada (${warningCount})` : `Siaga (${criticalCount})`}
+                  </button>
+                ))}
+              </div>
+              <div className={styles.kelSearchBox}>
+                <Search size={14} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={regionQuery}
+                  onFocus={loadKelurahanIndex}
+                  onChange={(e) => {
+                    loadKelurahanIndex();
+                    setRegionQuery(e.target.value);
+                  }}
+                  placeholder="Cari 57 kelurahan..."
+                  aria-label="Cari kelurahan di Kota Malang"
+                />
+                {searchMatches.length > 0 && (
+                  <ul className={styles.kelSearchResults} role="listbox">
+                    {searchMatches.map((item) => {
+                      const existing = zones.find((z) => z.adm4_code === item.adm4_code || z.name.toLowerCase() === item.name.toLowerCase());
+                      return (
+                        <li key={item.adm4_code}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (existing) {
+                                setSelectedZoneId(existing.id);
+                                setPendingKelurahan(null);
+                              } else {
+                                setPendingKelurahan(item);
+                              }
+                              setRegionQuery("");
+                            }}
+                          >
+                            <strong>{item.name}</strong>
+                            <span>Kec. {item.district} · {existing ? `${existing.status.toUpperCase()} (${existing.risk_score})` : "Belum dipantau"}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </div>
+            {pendingKelurahan && (
+              <div className={styles.unmonitoredBanner} role="status">
+                <div>
+                  <strong>{pendingKelurahan.name}</strong>
+                  <span>Kec. {pendingKelurahan.district} · {pendingKelurahan.adm4_code} · Belum dipantau aktif</span>
+                </div>
+                <div className={styles.unmonitoredActions}>
+                  <button
+                    type="button"
+                    className={styles.activateZoneBtn}
+                    onClick={() => {
+                      if (!officer.authenticated) {
+                        officer.openModal();
+                        return;
+                      }
+                      setPrefillZone(pendingKelurahan);
+                      setPendingKelurahan(null);
+                    }}
+                  >
+                    <MapPinPlus size={14} aria-hidden="true" />
+                    Pantau kelurahan ini
+                  </button>
+                  <button type="button" className={styles.dismissUnmonitoredBtn} onClick={() => setPendingKelurahan(null)} aria-label="Tutup info kelurahan">
+                    <X size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
             <div className={styles.mapWorkspace}>
-              <RadarMap zones={zones} reports={reports} selectedZoneId={effectiveSelectedZoneId} onSelectZone={setSelectedZoneId} onOpenReport={setSelectedReport} />
+              <RadarMap
+                zones={filteredZones}
+                reports={reports}
+                selectedZoneId={effectiveSelectedZoneId}
+                highlightedAdm4={pendingKelurahan?.adm4_code ?? null}
+                onSelectZone={(id) => {
+                  setPendingKelurahan(null);
+                  setSelectedZoneId(id);
+                }}
+                onSelectUnmonitored={handleSelectUnmonitored}
+                onOpenReport={setSelectedReport}
+              />
               {zones.length === 0 && <div className={styles.mapEmpty}><MapPin size={32} aria-hidden="true" /><strong>Belum ada zona risiko</strong><span>Peta akan terisi setelah data wilayah tersedia.</span></div>}
             </div>
             <div className={styles.mapFooter}>
@@ -163,7 +284,7 @@ export default function RadarDashboard() {
         </div>
 
         <SimulationPanel zones={zones} onSnapshot={applySnapshot} />
-        <ZoneManager zones={zones} onSnapshot={applySnapshot} onAuthRequired={officer.openModal} />
+        <ZoneManager zones={zones} prefill={prefillZone} onPrefillConsumed={clearPrefill} onSnapshot={applySnapshot} onAuthRequired={officer.openModal} />
 
         <div className={styles.secondaryGrid}>
           <ReportFeed

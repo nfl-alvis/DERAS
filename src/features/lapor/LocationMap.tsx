@@ -148,6 +148,8 @@ function MapHudControls({
   );
 }
 
+const BASEMAP_STORAGE_KEY = "deras.basemap.v1";
+
 export default function LocationMap({
   coordinates,
   zones = [],
@@ -156,7 +158,11 @@ export default function LocationMap({
   onLocate,
   onChange,
 }: LocationMapProps) {
-  const [basemap, setBasemap] = useState<BasemapKey>("dark");
+  const [basemap, setBasemap] = useState<BasemapKey>(() => {
+    if (typeof window === "undefined") return "dark";
+    const saved = window.localStorage.getItem(BASEMAP_STORAGE_KEY);
+    return saved === "dark" || saved === "street" || saved === "satellite" ? saved : "dark";
+  });
   const [tileError, setTileError] = useState(false);
   const [fallbackStreet, setFallbackStreet] = useState(false);
 
@@ -247,6 +253,11 @@ export default function LocationMap({
             setFallbackStreet(false);
             setTileError(false);
             setBasemap(next);
+            try {
+              window.localStorage.setItem(BASEMAP_STORAGE_KEY, next);
+            } catch {
+              // Ignore storage restrictions.
+            }
           }}
           locating={locating}
           onLocate={onLocate}

@@ -4,7 +4,7 @@
 
 DERAS memiliki satu backend, satu beranda sinematik, dan dua antarmuka operasional dalam satu Next.js App Router:
 
-- **Beranda (`/`)**: cerita visual culvert beton, gril, dan aliran air berbasis WebGL dengan kamera mengikuti scroll, adaptasi mode hemat data (`Save-Data` / `2g`), dan fallback statis reduced-motion.
+- **Beranda (`/`)**: cerita visual culvert beton, gril, dan aliran air berbasis WebGL dengan kamera mengikuti scroll, pencahayaan dinamis mengikuti waktu WIB (`Asia/Jakarta`: Pagi, Siang, Senja, Malam dengan lampu jembatan dan jalan menyala), adaptasi mode hemat data (`Save-Data` / `2g`), dan fallback statis reduced-motion.
 - **DERAS Radar (`/dashboard`)**: command center gelap untuk relawan/RT/RW dengan login petugas, peta risiko (layer `Gelap` / `Jalan` / `Satelit` dengan fallback otomatis ke OSM), pembaruan prakiraan BMKG per zona, CRUD zona pemantauan (`radius_meters` dinamis), antrean moderasi laporan `Perlu tinjauan`, audit perubahan status, ekspor CSV/GeoJSON, paginasi, dan kontrol simulasi.
 - **DERAS Lapor (`/lapor`)**: halaman pelaporan warga responsif (layout 2 kolom + drag-and-drop file di laptop/desktop, serta tampilan touch-friendly mobile dengan bottom nav). Mendukung kamera/galeri, kompresi foto otomatis di perangkat, auto-GPS atau pin manual, draf offline lokal IndexedDB (thumbnail, timestamp, edit ulang ke formulir, kirim ulang), riwayat perangkat, dan notifikasi perubahan status saat tab aktif. Alamat lama `/app` otomatis diarahkan permanen (`308`) ke `/lapor`.
 - **DERAS Admin (subdomain `admin.*`, lokal `http://admin.localhost:3000` atau fallback `/admin`)**: konsol admin terpisah melalui Next.js 16 [proxy.ts](src/proxy.ts) untuk manajemen akun petugas (`petugas`/`admin`, aktif/nonaktif, reset kata sandi scrypt atau Supabase Auth), ringkasan integrasi, pengaturan operasional, dan log audit. Lihat [docs/adr-admin-subdomain.md](docs/adr-admin-subdomain.md).
@@ -36,6 +36,7 @@ Tanpa kredensial, server memakai repository JSON lokal di `.data/` dengan enam z
   - `PATCH/DELETE /api/reports/[id]`: ubah status (`aktif` / `ditangani` / `selesai`), moderasi (`approve` / `reject`), catatan dan jejak audit `status_history`, atau hapus laporan.
   - `GET/POST /api/zones` & `PATCH/DELETE /api/zones/[id]`: CRUD zona pemantauan dengan `radius_meters` dinamis (dihitung konsisten di backend lokal, SQL PostGIS, dan peta Leaflet).
   - `GET /api/weather/bmkg` & `POST /api/weather/refresh`: prakiraan BMKG dengan `BMKG_CACHE_MINUTES`, rate limit, dan proteksi petugas pada refresh.
+  - `GET /api/cron/weather`: sinkronisasi terjadwal cuaca BMKG seluruh zona (wajib `Authorization: Bearer <CRON_SECRET>`, atau `x-admin-key` / `x-officer-key`; *fail-closed* `503`/`401` di produksi). `vercel.json` mem-pin region `sin1` dan jadwal harian `0 0 * * *` agar kompatibel dengan Vercel Hobby; untuk refresh tiap 15 sampai 30 menit gunakan Vercel Pro atau penjadwal eksternal seperti `cron-job.org`.
   - `POST /api/alerts/[id]/deliveries/telegram`: retry Telegram idempoten dengan pemulihan lock `pending` basi (>2 menit), rate limit, dan proteksi petugas.
 - **Ekspor & Skala**: paginasi bertahap di feed laporan dan riwayat alert, plus ekspor CSV (aman dari formula injection) dan GeoJSON.
 - **Versi Aplikasi (PWA & Android Capacitor)**: manifest `start_url: "/lapor"`, `scope: "/"`, dua shortcut (`Lapor Drainase` dan `Buka Radar`), service worker `/sw.js` yang mengecualikan `/api/*` dan `/admin*`, serta pembungkus Android Capacitor yang membuka URL `/lapor` yang sama. Lihat [docs/mobile-apk.md](docs/mobile-apk.md).
@@ -58,6 +59,7 @@ Salin [.env.example](.env.example) ke `.env.local`. Variabel produksi utama:
 - `NEXT_PUBLIC_SITE_URL`: URL kanonis untuk `metadataBase`, `sitemap.xml`, dan `robots.txt`.
 - `OFFICER_API_KEY`, `OFFICER_SESSION_SECRET`, `OFFICER_EMAILS`: kontrol akses petugas.
 - `DEMO_SIMULATION_KEY`: kunci endpoint simulasi hujan ekstrem.
+- `CRON_SECRET`: rahasia bearer token untuk `GET /api/cron/weather` (Vercel Cron atau penjadwal eksternal).
 - `ALLOW_UNAUTHENTICATED_DEMO=false`: biarkan `false` di produksi nyata agar *fail-closed* aktif.
 - `REPORT_RATE_LIMIT_MAX=15`, `BMKG_CACHE_MINUTES=15`, `BMKG_TIMEOUT_MS=8000`.
 - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`: opsional untuk rate limit terdistribusi multi-instance (fallback otomatis ke in-memory jika kosong).

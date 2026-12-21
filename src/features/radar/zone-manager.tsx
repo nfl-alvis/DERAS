@@ -1,18 +1,21 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ChevronDown, LoaderCircle, MapPinPlus, PencilLine, Trash2 } from "lucide-react";
+import type { KelurahanProperties } from "@/lib/malang-boundaries";
 import type { CreateZoneResponse, DashboardSnapshot, DeleteZoneResponse, ZoneSnapshot } from "@/types/deras";
 import { readApiError } from "./formatters";
 import styles from "./radar.module.css";
 
 interface ZoneManagerProps {
   zones: ZoneSnapshot[];
+  prefill?: KelurahanProperties | null;
+  onPrefillConsumed?: () => void;
   onSnapshot: (snapshot: DashboardSnapshot) => void;
   onAuthRequired?: () => void;
 }
 
-export default function ZoneManager({ zones, onSnapshot, onAuthRequired }: ZoneManagerProps) {
+export default function ZoneManager({ zones, prefill, onPrefillConsumed, onSnapshot, onAuthRequired }: ZoneManagerProps) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -25,6 +28,25 @@ export default function ZoneManager({ zones, onSnapshot, onAuthRequired }: ZoneM
   const [radius, setRadius] = useState("1000");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!prefill) return;
+    const timer = window.setTimeout(() => {
+      setOpen(true);
+      setEditingId(null);
+      setName(prefill.name);
+      setDistrict(prefill.district);
+      setCity("Kota Malang");
+      setAdm4(prefill.adm4_code);
+      setLat(String(prefill.lat));
+      setLng(String(prefill.lng));
+      setRadius("1000");
+      setMessage({ kind: "ok", text: `Data ${prefill.name} (Kec. ${prefill.district}) siap ditambahkan.` });
+      document.getElementById("zone-manager-title")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      onPrefillConsumed?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [onPrefillConsumed, prefill]);
 
   const resetForm = () => {
     setEditingId(null);

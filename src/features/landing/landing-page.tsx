@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUpRight } from "lucide-react";
 import { MotionConfig, motion } from "motion/react";
 import { useSceneProgress } from "./use-scene-progress";
 import { LandingCinematic } from "./landing-cinematic";
+import { formatWibClock, getWibLightingPreset } from "./wib-lighting";
 import "./landing.css";
 
 function BrandMark() {
@@ -43,7 +44,19 @@ const RISK_ROWS = [
 export function LandingPage() {
   const storyRef = useRef<HTMLDivElement>(null);
   const [livePreviewLoaded, setLivePreviewLoaded] = useState(false);
+  const [wibSummary, setWibSummary] = useState<string>("");
   const progress = useSceneProgress(storyRef);
+
+  useEffect(() => {
+    const sync = () => {
+      const now = new Date();
+      const preset = getWibLightingPreset(now);
+      setWibSummary(`${formatWibClock(now)} WIB · ${preset.label}`);
+    };
+    sync();
+    const timer = window.setInterval(sync, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -88,7 +101,7 @@ export function LandingPage() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
             >
-              <p className="landing-locality">Kota Malang, Jawa Timur</p>
+              <p className="landing-locality">Kota Malang, Jawa Timur{wibSummary ? ` · ${wibSummary}` : ""}</p>
 
               <h1 id="landing-hero-title">
                 Banjir dimulai

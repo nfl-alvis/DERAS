@@ -9,7 +9,8 @@ import { localFallbackVerification, parseGeminiVerification } from "../src/lib/v
 import { MAX_REPORT_IMAGE_BYTES, validateImage } from "../src/lib/validation";
 import { clearWeatherCacheForTest, getBmkgWeather, selectNextThreeHourForecast } from "../src/lib/weather";
 import { defaultLocalDataDirectory, LocalRepository } from "../src/lib/repository/local";
-import { matchZoneForFeature, type GeoFeatureCollection, type KecamatanProperties, type KelurahanProperties } from "../src/lib/malang-boundaries";
+import { findKelurahanContainingPoint, matchZoneForFeature, type GeoFeatureCollection, type KecamatanProperties, type KelurahanProperties } from "../src/lib/malang-boundaries";
+import { getWibHour, getWibLightingPreset, getWibPeriod } from "../src/features/landing/wib-lighting";
 import { createDemoState } from "../src/lib/demo-data";
 import { normalizeSupabaseReportRow } from "../src/lib/repository/supabase";
 import { checkRateLimit, checkRateLimitAsync, checkReportRateLimit, resetRateLimitsForTest } from "../src/lib/rate-limit";
@@ -20,6 +21,7 @@ import { redactReporterName, projectReportForViewer } from "../src/lib/privacy";
 import { reportsToCsv, reportsToGeoJson } from "../src/features/radar/export-data";
 import { GET as getAlertsRoute } from "../src/app/api/alerts/route";
 import { GET as getHealthRoute } from "../src/app/api/health/route";
+import { GET as getCronWeatherRoute } from "../src/app/api/cron/weather/route";
 import { requireOfficerKey } from "../src/lib/api";
 import type { CreateReportInput } from "../src/lib/repository/types";
 import { createLocalMediaUrl, verifyLocalMediaSignature } from "../src/lib/local-media";
@@ -865,4 +867,85 @@ test("malang boundary GeoJSON contains all 57 kelurahan, 5 kecamatan, and matche
       .filter((id): id is string => Boolean(id)),
   );
   assert.equal(matchedIds.size, 6);
+});
+
+test("wib-lighting: classifies Pagi, Siang, Senja, and Malam accurately in Asia/Jakarta (UTC+7)", () => {
+  assert.equal(getWibPeriod(7), "pagi");
+  assert.equal(getWibPeriod(12.5), "siang");
+  assert.equal(getWibPeriod(17), "sore");
+  assert.equal(getWibPeriod(20.87), "malam");
+  assert.equal(getWibPeriod(2), "malam");
+  assert.equal(getWibPeriod(24), "malam");
+
+  // 2026-12-21T13:52Z == 20:52 WIB (Malam)
+  const nightWib = new Date("2026-12-21T13:52:00.000Z");
+  assert.ok(Math.abs(getWibHour(nightWib) - (20 + 52 / 60)) < 0.01);
+  const nightPreset = getWibLightingPreset(nightWib);
+  assert.equal(nightPreset.period, "malam");
+  assert.equal(nightPreset.showHdriBackground, false);
+  assert.ok(nightPreset.lampPoolIntensity > 0);
+
+  // 2026-12-21T05:30Z == 12:30 WIB (Siang)
+  const noonPreset = getWibLightingPreset(new Date("2026-12-21T05:30:00.000Z"));
+  assert.equal(noonPreset.period, "siang");
+  assert.equal(noonPreset.showHdriBackground, true);
+  assert.equal(noonPreset.lampPoolIntensity, 0);
+});
+
+test("malang point-in-polygon resolves all 6 DERAS zone GeoJSON centroids and rejects outside coordinates", async () => {
+  const kel = JSON.parse(
+    await readFile(path.join(process.cwd(), "public/geo/malang-kelurahan.geojson"), "utf8"),
+  ) as GeoFeatureCollection<KelurahanProperties>;
+  const demoZones = createDemoState().zones;
+
+  for (const z of demoZones) {
+    const feature = kel.features.find((f) => f.properties.adm4_code === z.adm4_code);
+    assert.ok(feature, `Expected GeoJSON feature for ${z.name} (${z.adm4_code})`);
+    const found = findKelurahanContainingPoint(feature.properties.lat, feature.properties.lng, kel.features);
+    assert.ok(found, `Expected polygon match for ${z.name} centroid`);
+    assert.equal(found?.adm4_code, z.adm4_code);
+  }
+
+  // Approximate Lowokwaru demo seed (-7.9532, 112.6147) actually lies inside Ketawanggede polygon.
+  const seedHit = findKelurahanContainingPoint(-7.9532, 112.6147, kel.features);
+  assert.equal(seedHit?.adm4_code, "35.73.05.1006");
+
+  // Jakarta coordinate must not match any Malang kelurahan.
+  assert.equal(findKelurahanContainingPoint(-6.2, 106.8, kel.features), null);
+});
+
+test("GET /api/cron/weather fails closed with 503/401 in production mode", async (t) => {
+  const prevEnv = process.env.NODE_ENV;
+  const prevCron = process.env.CRON_SECRET;
+  const prevAdmin = process.env.ADMIN_API_KEY;
+  const prevOfficer = process.env.OFFICER_API_KEY;
+  const prevAllow = process.env.ALLOW_UNAUTHENTICATED_DEMO;
+  t.after(() => {
+    Object.assign(process.env, { NODE_ENV: prevEnv });
+    if (prevCron === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = prevCron;
+    if (prevAdmin === undefined) delete process.env.ADMIN_API_KEY;
+    else process.env.ADMIN_API_KEY = prevAdmin;
+    if (prevOfficer === undefined) delete process.env.OFFICER_API_KEY;
+    else process.env.OFFICER_API_KEY = prevOfficer;
+    if (prevAllow === undefined) delete process.env.ALLOW_UNAUTHENTICATED_DEMO;
+    else process.env.ALLOW_UNAUTHENTICATED_DEMO = prevAllow;
+  });
+
+  Object.assign(process.env, { NODE_ENV: "production" });
+  delete process.env.ALLOW_UNAUTHENTICATED_DEMO;
+  delete process.env.CRON_SECRET;
+  delete process.env.ADMIN_API_KEY;
+  delete process.env.OFFICER_API_KEY;
+
+  const missingRes = await getCronWeatherRoute(new Request("https://www.derasinfo.xyz/api/cron/weather"));
+  assert.equal(missingRes.status, 503);
+
+  process.env.CRON_SECRET = "cron-secret-test-value-99";
+  const badRes = await getCronWeatherRoute(
+    new Request("https://www.derasinfo.xyz/api/cron/weather", {
+      headers: { authorization: "Bearer wrong-secret" },
+    }),
+  );
+  assert.equal(badRes.status, 401);
 });

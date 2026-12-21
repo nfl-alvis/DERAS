@@ -225,6 +225,7 @@ export interface AdminIntegrationFlags {
   gemini: boolean;
   bmkg: boolean;
   telegram: boolean;
+  upstashRedis: boolean;
   officerKey: boolean;
   adminKey: boolean;
   demoKey: boolean;

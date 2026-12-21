@@ -325,6 +325,7 @@ function OverviewTab({ summary }: { summary: AdminDashboardSummary }) {
     ["Gemini Vision AI", summary.integrations.gemini],
     ["Prakiraan Cuaca BMKG", summary.integrations.bmkg],
     ["Telegram Bot", summary.integrations.telegram],
+    ["Upstash Redis (Rate Limit)", summary.integrations.upstashRedis],
     ["OFFICER_API_KEY", summary.integrations.officerKey],
     ["ADMIN_API_KEY", summary.integrations.adminKey],
     ["DEMO_SIMULATION_KEY", summary.integrations.demoKey],
