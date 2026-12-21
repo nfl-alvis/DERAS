@@ -23,7 +23,7 @@ function seededRandom(seed = 71) {
 
 /** Organic displaced smooth boulder geometry (replaces flat dodecahedrons). */
 function createBoulderGeometry(seed: number) {
-  const geo = new THREE.IcosahedronGeometry(1, 3);
+  const geo = new THREE.IcosahedronGeometry(1, 2);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i += 1) {
     const x = pos.getX(i);
@@ -262,14 +262,12 @@ function BankBoulders({ textures, anisotropy }: { textures: DrainageTextureLibra
       <instancedMesh
         ref={meshA}
         args={[geoA, mat, rocks.filter((r) => r.group === 0).length]}
-        castShadow
         receiveShadow
         frustumCulled={false}
       />
       <instancedMesh
         ref={meshB}
         args={[geoB, mat, rocks.filter((r) => r.group === 1).length]}
-        castShadow
         receiveShadow
         frustumCulled={false}
       />
@@ -366,20 +364,29 @@ function OverhangingFerns() {
   }, []);
 
   const dummy = useMemo(() => new THREE.Object3D(), []);
+  const frameCountRef = useRef(0);
   useEffect(() => {
     const inst = meshRef.current;
     if (!inst) return;
     const color = new THREE.Color();
-    blades.forEach((_, i) => {
+    blades.forEach((b, i) => {
+      dummy.position.set(b.x, b.y, b.z);
+      dummy.rotation.set(b.rx, b.ry, 0);
+      dummy.scale.setScalar(b.s);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
       color.set(i % 4 === 0 ? "#24442b" : i % 4 === 1 ? "#355a37" : i % 4 === 2 ? "#466838" : "#2d4c31");
       inst.setColorAt(i, color);
     });
+    inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  }, [blades]);
+  }, [blades, dummy]);
 
   useFrame(({ clock }) => {
     const inst = meshRef.current;
     if (!inst) return;
+    frameCountRef.current += 1;
+    if (frameCountRef.current % 2 !== 0) return;
     const t = clock.elapsedTime;
     blades.forEach((b, i) => {
       const sway = Math.sin(t * 1.15 + b.phase) * 0.08;

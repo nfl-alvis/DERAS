@@ -69,7 +69,6 @@ export async function POST(request: Request): Promise<Response> {
       }
       const displayName =
         (typeof data.user.user_metadata?.name === "string" && data.user.user_metadata.name.trim()) ||
-        data.user.email ||
         "Petugas";
       const created = await createOfficerSessionToken({
         sub: data.user.id,

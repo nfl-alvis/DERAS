@@ -67,7 +67,7 @@ export async function POST(request: Request): Promise<Response> {
         name: displayName.slice(0, 60),
         role: "admin",
         provider: "supabase",
-      });
+      }, "admin");
       if (!created) return json({ error: "Konfigurasi sesi server belum lengkap." }, 503);
       await repo.appendAuditLog({
         actor_id: created.session.sub,
@@ -96,7 +96,7 @@ export async function POST(request: Request): Promise<Response> {
         name: account.name,
         role: "admin",
         provider: "local-account",
-      });
+      }, "admin");
       if (!created) return json({ error: "Gagal membuat sesi admin." }, 503);
       await repo.appendAuditLog({
         actor_id: account.id,
@@ -124,7 +124,7 @@ export async function POST(request: Request): Promise<Response> {
         name: name || "Admin Sistem",
         role: "admin",
         provider: "admin-key",
-      });
+      }, "admin");
       if (!created) return json({ error: "Konfigurasi sesi server belum lengkap." }, 503);
       await repo.appendAuditLog({
         actor_id: created.session.sub,
@@ -152,7 +152,7 @@ export async function POST(request: Request): Promise<Response> {
       name: displayName,
       role: "admin",
       provider: "demo",
-    });
+    }, "admin");
     if (!created) return json({ error: "Gagal membuat sesi admin demo." }, 503);
     await repo.appendAuditLog({
       actor_id: created.session.sub,

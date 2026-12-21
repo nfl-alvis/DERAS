@@ -211,10 +211,16 @@ export function ZoneTrendChart({ zoneId, siagaThreshold, refreshToken }: ZoneTre
                 fill={c.point.status === "siaga" ? "#ef4444" : c.point.status === "waspada" ? "#f59e0b" : "#10b981"}
               />
             ))}
-            <text x={PAD_X} y={CHART_H - 3} fill="#7d96a2" fontSize="9">{metrics.firstLabel}</text>
-            {metrics.coords.length > 1 && metrics.lastLabel !== metrics.firstLabel ? (
-              <text x={CHART_W - PAD_X} y={CHART_H - 3} fill="#7d96a2" fontSize="9" textAnchor="end">{metrics.lastLabel}</text>
-            ) : null}
+            {metrics.coords.length === 1 ? (
+              <text x={CHART_W / 2} y={CHART_H - 3} fill="#7d96a2" fontSize="9" textAnchor="middle">{metrics.firstLabel}</text>
+            ) : (
+              <>
+                <text x={PAD_X} y={CHART_H - 3} fill="#7d96a2" fontSize="9">{metrics.firstLabel}</text>
+                {metrics.lastLabel !== metrics.firstLabel ? (
+                  <text x={CHART_W - PAD_X} y={CHART_H - 3} fill="#7d96a2" fontSize="9" textAnchor="end">{metrics.lastLabel}</text>
+                ) : null}
+              </>
+            )}
           </svg>
           <div className={styles.trendStats}>
             <span>Min <strong>{metrics.min}</strong></span>

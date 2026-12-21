@@ -32,6 +32,19 @@ export default function ReportDetail({ report, zone, onClose, onAuthRequired, on
   const [proofCompressing, setProofCompressing] = useState(false);
   const [activeMedia, setActiveMedia] = useState<"before" | "after">("before");
   const proofInputRef = useRef<HTMLInputElement>(null);
+  const proofThumbRef = useRef<HTMLImageElement>(null);
+
+  useEffect(() => {
+    if (!proofFile) return;
+    const img = proofThumbRef.current;
+    if (!img) return;
+    const url = URL.createObjectURL(proofFile);
+    img.src = url;
+    return () => {
+      img.removeAttribute("src");
+      URL.revokeObjectURL(url);
+    };
+  }, [proofFile]);
   const [modIssue, setModIssue] = useState<Exclude<IssueType, "tidak_valid">>(
     report.issue_type === "tidak_valid" ? "drainase_tersumbat" : report.issue_type,
   );
@@ -81,9 +94,9 @@ export default function ReportDetail({ report, zone, onClose, onAuthRequired, on
     setFeedback(null);
     try {
       const processed = await compressReportImage(file);
-      if (processed.file.size > 5 * 1024 * 1024) {
+      if (processed.file.size > 4 * 1024 * 1024) {
         if (proofInputRef.current) proofInputRef.current.value = "";
-        setFeedback({ kind: "error", text: "Ukuran foto bukti melebihi 5 MB." });
+        setFeedback({ kind: "error", text: "Ukuran foto bukti melebihi 4 MB." });
         return;
       }
       setProofFile(processed.file);
@@ -277,7 +290,25 @@ export default function ReportDetail({ report, zone, onClose, onAuthRequired, on
                     Tolak laporan
                   </button>
                 </div>
-                {feedback && <p className={feedback.kind === "ok" ? styles.statusFeedbackOk : styles.statusFeedbackError} role="status">{feedback.text}</p>}
+                {feedback && <p className={feedback.kind === "ok" ? styles.statusFeedbackOk : styles.statusFeedbackError} role={feedback.kind === "ok" ? "status" : "alert"}>{feedback.text}</p>}
+                {onDeleted && (
+                  <div className={styles.deleteRow}>
+                    {confirmDelete ? (
+                      <>
+                        <span>Yakin hapus laporan ini secara permanen?</span>
+                        <button type="button" className={styles.dangerButton} disabled={busyAction !== null} onClick={() => void handleDelete()}>
+                          {busyAction === "delete" && <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />}
+                          Ya, hapus
+                        </button>
+                        <button type="button" className={styles.resetButton} onClick={() => setConfirmDelete(false)}>Batal</button>
+                      </>
+                    ) : (
+                      <button type="button" className={styles.textDangerBtn} onClick={() => setConfirmDelete(true)}>
+                        <Trash2 size={14} aria-hidden="true" /> Hapus laporan
+                      </button>
+                    )}
+                  </div>
+                )}
               </section>
             )}
 
@@ -329,6 +360,12 @@ export default function ReportDetail({ report, zone, onClose, onAuthRequired, on
                     </button>
                   )}
                 </div>
+                {proofFile && (
+                  <div className={styles.proofPreviewRow}>
+                    <img ref={proofThumbRef} alt="Pratinjau foto bukti sesudah penanganan" className={styles.proofThumb} />
+                    <span>Siap diunggah bersama perubahan status ({Math.round(proofFile.size / 1024)} KB)</span>
+                  </div>
+                )}
                 <div className={styles.statusButtons} role="group" aria-label="Ubah status penanganan laporan">
                   {STATUS_OPTIONS.map((option) => {
                     const active = report.status === option.value;

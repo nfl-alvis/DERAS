@@ -6,7 +6,7 @@ import path from "node:path";
 import type { GeminiVerification, Report, ZoneSnapshot } from "../src/types/deras";
 import { calculateZoneRisk, reportRiskWeight, statusForRisk } from "../src/lib/risk";
 import { localFallbackVerification, parseGeminiVerification } from "../src/lib/verification";
-import { MAX_REPORT_IMAGE_BYTES, validateImage } from "../src/lib/validation";
+import { MAX_REPORT_IMAGE_BYTES, validateImage, validateReportForm } from "../src/lib/validation";
 import { clearWeatherCacheForTest, getBmkgWeather, selectNextThreeHourForecast } from "../src/lib/weather";
 import { defaultLocalDataDirectory, LocalRepository } from "../src/lib/repository/local";
 import { findKelurahanContainingPoint, matchZoneForFeature, type GeoFeatureCollection, type KecamatanProperties, type KelurahanProperties } from "../src/lib/malang-boundaries";
@@ -25,6 +25,7 @@ import { GET as getCronWeatherRoute } from "../src/app/api/cron/weather/route";
 import { GET as getSnapshotRoute } from "../src/app/api/snapshot/route";
 import { POST as retryTelegramRoute } from "../src/app/api/alerts/[id]/deliveries/telegram/route";
 import { GET as getZoneHistoryRoute } from "../src/app/api/zones/[id]/history/route";
+import { POST as createZoneRoute } from "../src/app/api/zones/route";
 import { invalidateOperationalSettingsCache } from "../src/lib/settings-cache";
 import { resetRepositoryForTest } from "../src/lib/repository";
 import { requireOfficerKey } from "../src/lib/api";
@@ -120,18 +121,18 @@ test("verification: strict JSON divalidasi dan fallback diberi label eksplisit",
   assert.throws(() => parseGeminiVerification({ ...valid, issue_type: "tidak_valid" }), /kontradiktif/);
   const fallback = localFallbackVerification("Selokan tersumbat sampah dan aliran tertahan.");
   assert.equal(fallback.verificationMode, "local-fallback");
-  assert.equal(fallback.verificationStatus, "verified");
+  assert.equal(fallback.verificationStatus, "review_required");
   assert.match(fallback.verification.summary, /visual/i);
   assert.equal(localFallbackVerification("Foto kegiatan warga di balai RW.").verificationStatus, "rejected");
   assert.equal(localFallbackVerification("Selokan di depan rumah.").verificationStatus, "review_required");
 });
 
-test("validation: MIME mengikuti signature dan ukuran maksimum 5 MB", () => {
+test("validation: MIME mengikuti signature dan ukuran maksimum 4 MB", () => {
   const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   assert.equal(validateImage(png, "image/png"), "image/png");
   assert.throws(() => validateImage(png, "image/jpeg"), /tidak sesuai/);
   assert.throws(() => validateImage(new TextEncoder().encode("bukan gambar"), "image/png"), /Isi file/);
-  assert.throws(() => validateImage(new Uint8Array(MAX_REPORT_IMAGE_BYTES + 1), "image/png"), /5 MB/);
+  assert.throws(() => validateImage(new Uint8Array(MAX_REPORT_IMAGE_BYTES + 1), "image/png"), /4 MB/);
 });
 
 test("BMKG parser: kondisi terburuk sampai +3 jam digunakan, +4 jam diabaikan", () => {
@@ -144,6 +145,8 @@ test("BMKG parser: kondisi terburuk sampai +3 jam digunakan, +4 jam diabaikan", 
   const result = selectNextThreeHourForecast(payload, now);
   assert.equal(result?.condition, "Hujan Lebat");
   assert.equal(result?.rain_score, 4);
+  assert.equal(result?.temperature_c, 25);
+  assert.equal(result?.humidity_percent, 90);
   assert.equal(result?.slots, 2);
   assert.equal(selectNextThreeHourForecast({ data: [] }, now), null);
 });
@@ -343,9 +346,11 @@ test("API routes: GET /api/alerts returns alerts (not reports) and /api/health r
 
   const healthRes = await getHealthRoute();
   assert.equal(healthRes.status, 200);
-  const health = await healthRes.json() as { ok: boolean; mode: string };
+  const health = await healthRes.json() as { ok: boolean; mode: string; authMode?: string; uptimeSeconds?: number };
   assert.equal(health.ok, true);
   assert.equal(health.mode, "local");
+  assert.equal("authMode" in health, false);
+  assert.equal("uptimeSeconds" in health, false);
 });
 
 test("auth & security: fail-closed in production, signed cookie session, CSRF, privacy, CSV escaping", async (t) => {
@@ -792,22 +797,18 @@ test("rate-limit async: falls back to in-memory without Upstash and uses Upstash
 
     process.env.UPSTASH_REDIS_REST_URL = "https://redis.example.test/";
     process.env.UPSTASH_REDIS_REST_TOKEN = "token-test";
-    const calls: string[] = [];
-    const okFetch: typeof fetch = async (input) => {
-      const url = String(input);
-      calls.push(url);
-      if (url.endsWith("/pipeline")) {
-        return Response.json([{ result: 1 }, { result: -1 }]);
-      }
-      return Response.json({ result: 1 });
+    const calls: Array<{ url: string; body: unknown }> = [];
+    const okFetch: typeof fetch = async (input, init) => {
+      calls.push({ url: String(input), body: JSON.parse(String(init?.body ?? "null")) });
+      return Response.json({ result: [1, 60_000] });
     };
     const first = await checkRateLimitAsync("reports", "1.2.3.4", { max: 2, windowMs: 60_000, fetchImplementation: okFetch });
     assert.deepEqual(first, { allowed: true, remaining: 1, retryAfterSeconds: 0 });
-    assert.equal(calls.length, 2);
-    assert.match(calls[0], /^https:\/\/redis\.example\.test\/pipeline$/);
-    assert.match(calls[1], /\/pexpire\//);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "https://redis.example.test");
+    assert.ok(Array.isArray(calls[0].body) && calls[0].body[0] === "EVAL");
 
-    const blockedFetch: typeof fetch = async () => Response.json([{ result: 3 }, { result: 45_000 }]);
+    const blockedFetch: typeof fetch = async () => Response.json({ result: [3, 45_000] });
     const second = await checkRateLimitAsync("reports", "1.2.3.4", { max: 2, windowMs: 60_000, fetchImplementation: blockedFetch });
     assert.deepEqual(second, { allowed: false, remaining: 0, retryAfterSeconds: 45 });
 
@@ -1153,4 +1154,121 @@ test("security hardening: revokes deactivated local-account cookies, splits forw
   assert.equal(checkRateLimit("reports", "ip-x", { max: 1, windowMs: 600_000, now: base }).allowed, true);
   assert.equal(checkRateLimit("fast", "ip-y", { max: 1, windowMs: 100, now: base + 500 }).allowed, true);
   assert.equal(checkRateLimit("reports", "ip-x", { max: 1, windowMs: 600_000, now: base + 600 }).allowed, false);
+});
+
+test("round-2 hardening: session scope isolation, status_history actor redaction, WIB boundaries, rejected image omission, and zone.create audit", async (t) => {
+  const dir = await temporaryDirectory(t);
+  const prevDir = process.env.DERAS_DATA_DIR;
+  const prevEnv = process.env.NODE_ENV;
+  const prevAdminKey = process.env.ADMIN_API_KEY;
+  process.env.DERAS_DATA_DIR = dir;
+  resetRepositoryForTest();
+  t.after(() => {
+    resetRepositoryForTest();
+    Object.assign(process.env, { NODE_ENV: prevEnv });
+    if (prevDir === undefined) delete process.env.DERAS_DATA_DIR;
+    else process.env.DERAS_DATA_DIR = prevDir;
+    if (prevAdminKey === undefined) delete process.env.ADMIN_API_KEY;
+    else process.env.ADMIN_API_KEY = prevAdminKey;
+  });
+
+  // 1. Officer vs admin token scope isolation.
+  const officerTok = await createOfficerSessionToken({ sub: "o1", name: "Petugas A", role: "petugas", provider: "officer-key" }, "officer");
+  const adminTok = await createOfficerSessionToken({ sub: "a1", name: "Admin A", role: "admin", provider: "admin-key" }, "admin");
+  assert.ok(officerTok && adminTok);
+  assert.equal(await verifyOfficerSessionToken(officerTok.token, "admin"), null);
+  assert.equal(await verifyOfficerSessionToken(adminTok.token, "officer"), null);
+  assert.ok(await verifyOfficerSessionToken(adminTok.token, "admin"));
+
+  // 2. Public projection redacts status_history[].actor too.
+  const projected = projectReportForViewer(
+    report({
+      reporter_name: "Ani Wijaya",
+      status_history: [{ status: "ditangani", at: new Date().toISOString(), actor: "Budi Santoso" }],
+    }),
+    false,
+  );
+  assert.equal(projected.reporter_name, "Ani W.");
+  assert.equal(projected.status_history?.[0]?.actor, "Budi S.");
+
+  // 3. Exact WIB period boundaries.
+  assert.equal(getWibPeriod(4.99), "malam");
+  assert.equal(getWibPeriod(5), "pagi");
+  assert.equal(getWibPeriod(10.49), "pagi");
+  assert.equal(getWibPeriod(10.5), "siang");
+  assert.equal(getWibPeriod(15.49), "siang");
+  assert.equal(getWibPeriod(15.5), "sore");
+  assert.equal(getWibPeriod(18.49), "sore");
+  assert.equal(getWibPeriod(18.5), "malam");
+
+  // 4. LocalRepository omits image storage for rejected reports & removes file on moderate reject.
+  const repo = new LocalRepository(dir);
+  const rejected = await repo.createReport({
+    ...createInput(),
+    verification: verification({ is_valid: false, issue_type: "tidak_valid", rejection_reason: "Bukan saluran." }),
+    verificationStatus: "rejected",
+  });
+  assert.equal(rejected.image_url, "rejected:omitted");
+
+  const pending = await repo.createReport({ ...createInput(), verificationStatus: "review_required" });
+  const pendingUrl = new URL(pending.image_url, "http://localhost");
+  const modRejected = await repo.moderateReport(pending.id, { action: "reject", actor: "Admin" });
+  assert.equal(modRejected?.image_url, "rejected:omitted");
+  assert.equal(await repo.getMedia(pending.id, pendingUrl.searchParams.get("expires"), pendingUrl.searchParams.get("signature"), "report"), null);
+
+  // 5. requireAdmin returns 403 for active petugas cookie and 401 when revoked.
+  process.env.ADMIN_API_KEY = "admin-key-test-value-99";
+  const petugas = await repo.createOfficer({
+    name: "Rina Sari",
+    email: "rina@deras.local",
+    password: "StrongPassword123!",
+    role: "petugas",
+    active: true,
+  });
+  const petugasCookie = await createOfficerSessionToken({
+    sub: petugas.id,
+    email: petugas.email,
+    name: petugas.name,
+    role: "petugas",
+    provider: "local-account",
+  }, "officer");
+  assert.ok(petugasCookie);
+  const adminReq = () => new Request("http://localhost/api/admin/overview", {
+    headers: { cookie: `${OFFICER_COOKIE_NAME}=${encodeURIComponent(petugasCookie.token)}` },
+  });
+  const activeCheck = await requireAdmin(adminReq(), "test");
+  assert.equal(activeCheck.ok, false);
+  if (!activeCheck.ok) assert.equal(activeCheck.response.status, 403);
+  await repo.updateOfficer(petugas.id, { active: false });
+  const revokedCheck = await requireAdmin(adminReq(), "test");
+  assert.equal(revokedCheck.ok, false);
+  if (!revokedCheck.ok) assert.equal(revokedCheck.response.status, 401);
+
+  // 6. POST /api/zones appends zone.create audit log.
+  const zoneRes = await createZoneRoute(new Request("http://localhost/api/zones", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      name: "Klojen",
+      district: "Klojen",
+      adm4_code: "35.73.02.1001",
+      lat: -7.977,
+      lng: 112.633,
+      radius_meters: 800,
+    }),
+  }));
+  assert.equal(zoneRes.status, 201);
+  const audits = await repo.listAuditLog(10);
+  assert.ok(audits.some((entry) => entry.action === "zone.create"));
+
+  // 7. validateReportForm rejects invalid coords and short description.
+  const badForm = new FormData();
+  badForm.append("image", new File([Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], "ok.png", { type: "image/png" }));
+  badForm.append("lat", "40.0");
+  badForm.append("lng", "112.6");
+  badForm.append("description", "Selokan tersumbat sampah di luar Indonesia.");
+  await assert.rejects(() => validateReportForm(badForm), /Indonesia/);
+  badForm.set("lat", "-7.95");
+  badForm.set("description", "Pendek");
+  await assert.rejects(() => validateReportForm(badForm), /10 karakter/);
 });

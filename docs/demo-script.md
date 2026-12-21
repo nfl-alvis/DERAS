@@ -5,7 +5,7 @@ Tujuan: menunjukkan laporan warga → verifikasi → perubahan peta → simulasi
 ## Sebelum panggung
 
 1. Salin `.env.example` menjadi `.env.local`. Aplikasi dapat dijalankan tanpa kredensial dengan repository lokal dan verifikasi fallback berlabel.
-2. Jalankan `npm run dev`, lalu buka `/dashboard` dan `/app` pada dua jendela atau perangkat.
+2. Jalankan `npm run dev`, lalu buka `/dashboard` dan `/lapor` pada dua jendela atau perangkat.
 3. Klik **Reset Simulasi** agar kondisi awal bersih.
 4. Jika menggunakan Supabase, jalankan migrasi dan seed pada database demo terpisah.
 5. Jangan menyebut fallback lokal sebagai hasil AI atau cuaca aktual. Label sumber data harus tetap terlihat.
@@ -14,11 +14,11 @@ Tujuan: menunjukkan laporan warga → verifikasi → perubahan peta → simulasi
 
 - Tunjukkan peta Malang beserta lingkaran AMAN/WASPADA/SIAGA.
 - Buka satu marker laporan dan sorot foto, jenis masalah, keparahan, ringkasan AI, serta rekomendasi tindakan.
-- Jelaskan rumus transparan: skor hujan efektif + bobot laporan terverifikasi dalam radius geografis 1 km.
+- Jelaskan rumus transparan: skor hujan efektif + bobot laporan terverifikasi dalam radius zona (default 1 km, dapat diatur per zona).
 
 ## 15–40 detik — Laporan warga
 
-- Buka `/app`, masuk ke **Lapor**, dan pilih salah satu foto ilustrasi di `public/seed/reports/`.
+- Buka `/lapor`, isi formulir laporan, dan pilih salah satu foto ilustrasi di `public/seed/reports/`.
 - Izinkan GPS atau pilih titik di dekat Sawojajar pada peta mini.
 - Isi deskripsi yang sesuai, misalnya: “Selokan tertutup sampah plastik dan sedimen, aliran air terhambat.”
 - Kirim laporan dan tunjukkan status **AI Memverifikasi Foto…** beserta hasil verifikasi.

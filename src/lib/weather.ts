@@ -3,6 +3,7 @@ import { parseAdm4 } from "@/lib/validation";
 
 const DEFAULT_CACHE_MINUTES = 15;
 const DEFAULT_BMKG_URL = "https://api.bmkg.go.id/publik/prakiraan-cuaca";
+const MAX_CACHE_ENTRIES = 200;
 const cache = new Map<string, WeatherReading>();
 
 export function getWeatherCacheMs(overrideMinutes?: number): number {
@@ -84,9 +85,12 @@ export function selectNextThreeHourForecast(payload: unknown, now = new Date()):
     if (rainScoreForCondition(condition) > rainScoreForCondition(selectedCondition)) selected = candidate;
   }
   const condition = String(selected.slot.weather_desc || selected.slot.weather_desc_en || selected.slot.weather || "Cerah");
-  const warmest = candidates[0].slot;
-  const temperature = Number(warmest.t);
-  const humidity = Number(warmest.hu);
+  const primarySlot = selected.slot;
+  const fallbackSlot = candidates[0].slot;
+  const rawTemp = primarySlot.t ?? fallbackSlot.t;
+  const rawHumidity = primarySlot.hu ?? fallbackSlot.hu;
+  const temperature = Number(rawTemp);
+  const humidity = Number(rawHumidity);
   return {
     condition,
     rain_score: rainScoreForCondition(condition),
@@ -165,9 +169,17 @@ export async function getBmkgWeather(
       source: "bmkg",
       forecast_hours: 3,
     };
+    if (cache.size >= MAX_CACHE_ENTRIES && !cache.has(adm4)) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey !== undefined) cache.delete(oldestKey);
+    }
     cache.set(adm4, reading);
     return reading;
-  } catch {
+  } catch (error) {
+    console.warn("[DERAS weather] BMKG fetch fallback", {
+      adm4,
+      reason: error instanceof Error ? error.message : "unknown error",
+    });
     return fallbackReading(adm4, now, cached, options.cacheMinutes);
   } finally {
     clearTimeout(timeout);

@@ -13,6 +13,6 @@ export async function POST(request: Request): Promise<Response> {
     { ok: true, message: "Sesi admin ditutup." },
     { status: 200, headers: { "cache-control": "no-store, max-age=0" } },
   );
-  clearAdminSessionCookie(response);
+  clearAdminSessionCookie(response, request);
   return response;
 }

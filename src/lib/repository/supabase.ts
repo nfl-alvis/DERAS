@@ -126,7 +126,7 @@ async function signAndNormalizeReports(admin: SupabaseClient, rows: RawReportRow
   return Promise.all(rows.map(async (row) => {
     const normalized = normalizeSupabaseReportRow(row, historyMap.get(row.id));
     let imageUrl = normalized.image_url;
-    if (!imageUrl.startsWith("/") && !/^https?:\/\//.test(imageUrl)) {
+    if (imageUrl && !imageUrl.startsWith("/") && !imageUrl.startsWith("rejected:") && !/^https?:\/\//.test(imageUrl)) {
       const { data, error } = await admin.storage.from("report-photos").createSignedUrl(imageUrl, 3600);
       if (error || !data?.signedUrl) throw new Error(`Supabase Storage: ${error?.message || "signed URL tidak tersedia"}`);
       imageUrl = data.signedUrl;
@@ -140,6 +140,17 @@ async function signAndNormalizeReports(admin: SupabaseClient, rows: RawReportRow
   }));
 }
 
+function isAdminEmailFromEnv(email: string | undefined): boolean {
+  if (!email) return false;
+  const raw = process.env.ADMIN_EMAILS;
+  if (!raw?.trim()) return false;
+  return raw
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(email.toLowerCase());
+}
+
 export class SupabaseRepository implements DerasRepository {
   readonly mode = "supabase" as const;
   private readonly admin: SupabaseClient;
@@ -148,19 +159,45 @@ export class SupabaseRepository implements DerasRepository {
     this.admin = adminClient ?? getSupabaseAdmin();
   }
 
+  private async fetchVerifiedReportRows(): Promise<RawReportRow[]> {
+    const [activeResult, resolvedResult] = await Promise.all([
+      this.admin
+        .from("reports")
+        .select(reportColumns())
+        .eq("verification_status", "verified")
+        .in("status", ["aktif", "ditangani"])
+        .order("created_at", { ascending: false })
+        .limit(500),
+      this.admin
+        .from("reports")
+        .select(reportColumns())
+        .eq("verification_status", "verified")
+        .eq("status", "selesai")
+        .order("created_at", { ascending: false })
+        .limit(150),
+    ]);
+    assertNoError(activeResult.error);
+    assertNoError(resolvedResult.error);
+    const merged = [
+      ...((activeResult.data || []) as unknown as RawReportRow[]),
+      ...((resolvedResult.data || []) as unknown as RawReportRow[]),
+    ];
+    merged.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return merged;
+  }
+
   async snapshot(): Promise<DashboardSnapshot> {
-    const [zonesResult, reportsResult, alertsResult, settings] = await Promise.all([
+    const [zonesResult, rawReports, alertsResult, settings] = await Promise.all([
       this.admin.from("zone_snapshots").select("id,name,district,city,adm4_code,lat,lng,radius_meters,observed_weather_condition,observed_rain_score,effective_weather_condition,effective_rain_score,report_weight,risk_score,status,weather_source,weather_observed_at,weather_expires_at,is_simulated,simulation_started_at,updated_at").order("risk_score", { ascending: false }),
-      this.admin.from("reports").select(reportColumns()).eq("verification_status", "verified").order("created_at", { ascending: false }).limit(200),
+      this.fetchVerifiedReportRows(),
       this.admin.from("alerts").select("id,zone_id,title,message,severity,risk_score,triggered_by,created_at").order("created_at", { ascending: false }).limit(100),
       this.getSettings(),
     ]);
     assertNoError(zonesResult.error);
-    assertNoError(reportsResult.error);
     assertNoError(alertsResult.error);
     const zones = (zonesResult.data || []) as ZoneSnapshot[];
     const zoneNames = new Map(zones.map((zone) => [zone.id, zone.name]));
-    const reports = await signAndNormalizeReports(this.admin, (reportsResult.data || []) as unknown as RawReportRow[]);
+    const reports = await signAndNormalizeReports(this.admin, rawReports);
     const alerts = ((alertsResult.data || []) as Alert[]).map((alert) => ({ ...alert, zone_name: zoneNames.get(alert.zone_id) }));
     return {
       zones,
@@ -173,14 +210,8 @@ export class SupabaseRepository implements DerasRepository {
   }
 
   async listReports(): Promise<Report[]> {
-    const { data, error } = await this.admin
-      .from("reports")
-      .select(reportColumns())
-      .eq("verification_status", "verified")
-      .order("created_at", { ascending: false })
-      .limit(200);
-    assertNoError(error);
-    return signAndNormalizeReports(this.admin, (data || []) as unknown as RawReportRow[]);
+    const rows = await this.fetchVerifiedReportRows();
+    return signAndNormalizeReports(this.admin, rows);
   }
 
   async listReviewReports(): Promise<Report[]> {
@@ -232,14 +263,17 @@ export class SupabaseRepository implements DerasRepository {
     assertNoError(zonesError);
     const zoneId = nearestZone((zonesData || []) as Pick<ZoneSnapshot, "id" | "lat" | "lng">[], input);
     const id = randomUUID();
-    const key = `${id}.${extensionForMime(input.mime)}`;
-    const { error: uploadError } = await this.admin.storage.from("report-photos").upload(key, input.bytes, {
-      contentType: input.mime,
-      cacheControl: "3600",
-      upsert: false,
-    });
-    if (uploadError) throw new Error(`Supabase Storage: ${uploadError.message}`);
     const verificationStatus = input.verificationStatus;
+    let storedImageKey = "rejected:omitted";
+    if (verificationStatus !== "rejected") {
+      storedImageKey = `${id}.${extensionForMime(input.mime)}`;
+      const { error: uploadError } = await this.admin.storage.from("report-photos").upload(storedImageKey, input.bytes, {
+        contentType: input.mime,
+        cacheControl: "3600",
+        upsert: false,
+      });
+      if (uploadError) throw new Error(`Supabase Storage: ${uploadError.message}`);
+    }
     const now = new Date().toISOString();
     const { data, error } = await this.admin.from("reports").insert({
       id,
@@ -247,7 +281,7 @@ export class SupabaseRepository implements DerasRepository {
       reporter_name: input.reporterName,
       lat: input.lat,
       lng: input.lng,
-      image_url: key,
+      image_url: storedImageKey,
       description: input.description,
       verification_status: verificationStatus,
       ai_verified: verificationStatus === "verified",
@@ -266,7 +300,9 @@ export class SupabaseRepository implements DerasRepository {
       updated_at: now,
     }).select(reportColumns()).single();
     if (error) {
-      await this.admin.storage.from("report-photos").remove([key]);
+      if (!storedImageKey.startsWith("rejected:")) {
+        await this.admin.storage.from("report-photos").remove([storedImageKey]);
+      }
       throw new Error(`Supabase: ${error.message}`);
     }
     const [signed] = await signAndNormalizeReports(this.admin, [data as unknown as RawReportRow]);
@@ -281,6 +317,9 @@ export class SupabaseRepository implements DerasRepository {
     radiusMeters = 30,
   ): Promise<Report | null> {
     const since = new Date(Date.now() - windowMinutes * 60_000).toISOString();
+    const latDelta = Math.max(0.0005, radiusMeters / 111_000);
+    const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+    const lngDelta = Math.max(0.0005, radiusMeters / (111_000 * cosLat));
     const { data, error } = await this.admin
       .from("reports")
       .select(reportColumns())
@@ -288,7 +327,12 @@ export class SupabaseRepository implements DerasRepository {
       .eq("issue_type", issueType)
       .in("status", ["aktif", "ditangani"])
       .gte("created_at", since)
-      .limit(50);
+      .gte("lat", lat - latDelta)
+      .lte("lat", lat + latDelta)
+      .gte("lng", lng - lngDelta)
+      .lte("lng", lng + lngDelta)
+      .order("created_at", { ascending: false })
+      .limit(100);
     assertNoError(error);
     const match = ((data || []) as unknown as RawReportRow[]).find((report) => distanceMeters({ lat, lng }, report) <= radiusMeters);
     if (!match) return null;
@@ -364,12 +408,12 @@ export class SupabaseRepository implements DerasRepository {
     const cleanNote = input.note?.trim();
     const { data: current } = await this.admin
       .from("reports")
-      .select("issue_type,severity")
+      .select("issue_type,severity,image_url")
       .eq("id", id)
       .eq("verification_status", "review_required")
       .maybeSingle();
     if (!current) return null;
-    const curRow = current as { issue_type?: IssueType | null; severity?: Report["severity"] };
+    const curRow = current as { issue_type?: IssueType | null; severity?: Report["severity"]; image_url?: string | null };
     const preservedIssue =
       input.issue_type ??
       (curRow.issue_type && curRow.issue_type !== "tidak_valid" ? curRow.issue_type : "drainase_tersumbat");
@@ -391,6 +435,7 @@ export class SupabaseRepository implements DerasRepository {
             ai_verified: false,
             status: "ditolak",
             severity: null,
+            image_url: "rejected:omitted",
             rejection_reason: cleanNote || "Ditolak melalui tinjauan petugas.",
             updated_at: now,
           };
@@ -403,6 +448,15 @@ export class SupabaseRepository implements DerasRepository {
       .maybeSingle();
     assertNoError(error);
     if (!data) return null;
+    if (
+      input.action === "reject" &&
+      curRow.image_url &&
+      !curRow.image_url.startsWith("/") &&
+      !curRow.image_url.startsWith("rejected:") &&
+      !/^https?:\/\//.test(curRow.image_url)
+    ) {
+      await this.admin.storage.from("report-photos").remove([curRow.image_url]).then(() => undefined, () => undefined);
+    }
     await this.admin.from("report_status_history").insert({
       report_id: id,
       new_status: input.action === "approve" ? "aktif" : "ditolak",
@@ -425,7 +479,7 @@ export class SupabaseRepository implements DerasRepository {
     assertNoError(error);
     const row = existing as { image_url: string; resolution_image_url?: string | null };
     const toRemove = [row.image_url, row.resolution_image_url].filter(
-      (k): k is string => Boolean(k && !k.startsWith("/") && !/^https?:\/\//.test(k)),
+      (k): k is string => Boolean(k && !k.startsWith("/") && !k.startsWith("rejected:") && !/^https?:\/\//.test(k)),
     );
     if (toRemove.length > 0) {
       await this.admin.storage.from("report-photos").remove(toRemove).then(() => undefined, () => undefined);
@@ -613,10 +667,10 @@ export class SupabaseRepository implements DerasRepository {
     app_metadata?: Record<string, unknown>;
     user_metadata?: Record<string, unknown>;
   }): OfficerAccount {
-    const role: OfficerRole = user.app_metadata?.role === "admin" ? "admin" : "petugas";
+    const role: OfficerRole =
+      user.app_metadata?.role === "admin" || isAdminEmailFromEnv(user.email) ? "admin" : "petugas";
     const name =
       (typeof user.user_metadata?.name === "string" && user.user_metadata.name.trim()) ||
-      user.email ||
       "Petugas";
     const banned = Boolean(user.banned_until && Date.parse(user.banned_until) > Date.now());
     return {
@@ -633,9 +687,15 @@ export class SupabaseRepository implements DerasRepository {
   }
 
   async listOfficers(): Promise<OfficerAccount[]> {
-    const { data, error } = await this.admin.auth.admin.listUsers({ perPage: 200 });
-    assertNoError(error);
-    return (data?.users ?? []).map((u) => this.mapSupabaseUser(u));
+    const collected: OfficerAccount[] = [];
+    for (let page = 1; page <= 10; page += 1) {
+      const { data, error } = await this.admin.auth.admin.listUsers({ page, perPage: 200 });
+      assertNoError(error);
+      const batch = data?.users ?? [];
+      collected.push(...batch.map((u) => this.mapSupabaseUser(u)));
+      if (batch.length < 200) break;
+    }
+    return collected;
   }
 
   async createOfficer(input: CreateOfficerInput): Promise<OfficerAccount> {
@@ -705,9 +765,13 @@ export class SupabaseRepository implements DerasRepository {
         .insert(entry)
         .select("id,actor_id,actor_name,action,target_type,target_id,summary,created_at")
         .single();
-      if (error || !data) return fallback;
+      if (error || !data) {
+        console.error("[DERAS audit] insert failed", error?.message ?? "no data returned");
+        return fallback;
+      }
       return data as AdminAuditEntry;
-    } catch {
+    } catch (error) {
+      console.error("[DERAS audit] insert exception", error instanceof Error ? error.message : error);
       return fallback;
     }
   }

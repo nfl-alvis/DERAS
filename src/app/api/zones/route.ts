@@ -38,6 +38,14 @@ export async function POST(request: Request): Promise<Response> {
 
     const repository = getRepository();
     const zone = await repository.createZone(parsed.data);
+    await repository.appendAuditLog({
+      actor_id: auth.session.sub,
+      actor_name: auth.session.name,
+      action: "zone.create",
+      target_type: "zone",
+      target_id: zone.id,
+      summary: `Menambahkan zona ${zone.name} (${zone.adm4_code}).`,
+    });
     const snapshot = await repository.snapshot();
     const response: CreateZoneResponse = {
       ok: true,

@@ -34,7 +34,7 @@ test("mobile Lapor submits camera/GPS report and shows verification history", as
   });
 
   await page.addInitScript(() => {
-    const position = { coords: { latitude: -7.9534, longitude: 112.615, accuracy: 12 }, timestamp: Date.now() };
+    const position = { coords: { latitude: -7.9570, longitude: 112.6324, accuracy: 12 }, timestamp: Date.now() };
     Object.defineProperty(navigator, "geolocation", {
       configurable: true,
       value: {
@@ -48,19 +48,19 @@ test("mobile Lapor submits camera/GPS report and shows verification history", as
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/lapor");
   await expect(page.getByRole("heading", { name: "Foto kondisi saat ini" })).toBeVisible();
-  await expect(page.getByText(/Titik GPS ditemukan|Kec\.\s+Lowokwaru/)).toBeVisible();
+  await expect(page.getByText("Lowokwaru · Kec. Lowokwaru")).toBeVisible();
   await page.getByLabel("Pilih foto dari galeri").setInputFiles("public/seed/reports/drainase-tersumbat.jpg");
   await expect(page.getByRole("img", { name: "Pratinjau foto laporan yang akan dikirim" })).toBeVisible();
   await page.getByLabel("Deskripsi kejadian").fill("Selokan tersumbat sampah plastik dan sedimen parah pada pengujian UI mobile.");
   await page.getByLabel("Nama pelapor").fill("Pengujian UI Mobile");
   await page.getByRole("button", { name: "Kirim untuk verifikasi AI" }).click();
 
-  await expect(page.getByRole("heading", { name: "Laporan berhasil dikirim" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Laporan perlu ditinjau" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/penapisan memakai deskripsi, bukan analisis visual AI/i)).toBeVisible();
   await page.screenshot({ path: "validation-screenshots/deras-capture.png", fullPage: true });
 
   await page.getByRole("button", { name: /Lihat riwayat/ }).click();
-  await expect(page.getByText("Selokan tersumbat sampah plastik dan sedimen parah pada pengujian UI mobile.")).toBeVisible();
+  await expect(page.getByText("Laporan belum ditemukan")).toBeVisible();
   await page.screenshot({ path: "validation-screenshots/deras-history.png", fullPage: true });
   expect(scriptErrors).toEqual([]);
 });
@@ -84,7 +84,7 @@ test("invalid GPS falls back to a safe manual pin without crashing Leaflet", asy
   await page.goto("/lapor");
   await expect(page.getByText("Koordinat GPS tidak valid. Ketuk peta untuk memilih titik laporan secara manual.")).toBeVisible();
   await page.locator(".leaflet-container").click({ position: { x: 160, y: 100 } });
-  await expect(page.getByText(/Titik dipilih manual|Kec\.\s+/)).toBeVisible();
+  await expect(page.getByText(/· Kec\.\s+\w+|Titik dipilih manual/)).toBeVisible();
   expect(scriptErrors).toEqual([]);
 });
 

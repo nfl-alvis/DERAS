@@ -39,6 +39,9 @@ export function useOfficerSession() {
     void refresh();
   }, [refresh]);
 
+  const openModal = useCallback(() => setModalOpen(true), []);
+  const closeModal = useCallback(() => setModalOpen(false), []);
+
   return {
     session,
     authenticated: Boolean(session),
@@ -47,8 +50,8 @@ export function useOfficerSession() {
     hasLocalAccounts,
     loading,
     modalOpen,
-    openModal: () => setModalOpen(true),
-    closeModal: () => setModalOpen(false),
+    openModal,
+    closeModal,
     refresh,
     logout,
   };
@@ -100,6 +103,11 @@ export function OfficerLoginModal({ authMode, keyRequired, hasLocalAccounts = fa
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
@@ -109,7 +117,7 @@ export function OfficerLoginModal({ authMode, keyRequired, hasLocalAccounts = fa
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopImmediatePropagation();
-        onClose();
+        onCloseRef.current();
       }
       if (event.key === "Tab") {
         const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
@@ -133,7 +141,7 @@ export function OfficerLoginModal({ authMode, keyRequired, hasLocalAccounts = fa
       document.removeEventListener("keydown", onKeyDown, true);
       previousFocus?.focus();
     };
-  }, [onClose]);
+  }, []);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

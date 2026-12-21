@@ -56,7 +56,7 @@ export async function PATCH(
       const file = formData.get("resolution_image");
       if (file instanceof File && file.size > 0) {
         if (file.size > MAX_REPORT_IMAGE_BYTES) {
-          return json({ error: "Ukuran foto bukti melebihi batas 5 MB." }, 400);
+          return json({ error: "Ukuran foto bukti melebihi batas 4 MB." }, 400);
         }
         const bytes = new Uint8Array(await file.arrayBuffer());
         const mime = validateImage(bytes, file.type);

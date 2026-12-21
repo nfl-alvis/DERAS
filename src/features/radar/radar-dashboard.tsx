@@ -257,6 +257,7 @@ export default function RadarDashboard() {
                 reports={reports}
                 selectedZoneId={effectiveSelectedZoneId}
                 highlightedAdm4={pendingKelurahan?.adm4_code ?? null}
+                isFiltered={statusFilter !== "semua"}
                 onSelectZone={(id) => {
                   setPendingKelurahan(null);
                   setSelectedZoneId(id);

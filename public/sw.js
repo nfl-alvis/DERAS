@@ -1,5 +1,6 @@
-const SHELL_CACHE = "deras-lapor-shell-v4";
-const RUNTIME_CACHE = "deras-lapor-runtime-v4";
+const SHELL_CACHE = "deras-lapor-shell-v5";
+const PAGES_CACHE = "deras-lapor-pages-v5";
+const RUNTIME_CACHE = "deras-lapor-runtime-v5";
 const MAX_RUNTIME_ENTRIES = 60;
 const OFFLINE_URL = "/lapor/offline";
 const INSTALL_ASSETS = [
@@ -29,7 +30,7 @@ async function trimRuntimeCache(cache) {
 async function putRuntime(request, response) {
   if (!isCacheableResponse(response)) return;
   const cache = await caches.open(RUNTIME_CACHE);
-  await cache.put(request, response);
+  await cache.put(request, response.clone());
   await trimRuntimeCache(cache);
 }
 
@@ -54,7 +55,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     Promise.all([
       caches.keys().then((keys) =>
-        Promise.all(keys.filter((key) => ![SHELL_CACHE, RUNTIME_CACHE].includes(key)).map((key) => caches.delete(key))),
+        Promise.all(keys.filter((key) => ![SHELL_CACHE, PAGES_CACHE, RUNTIME_CACHE].includes(key)).map((key) => caches.delete(key))),
       ),
       self.clients.claim(),
     ]),
@@ -62,15 +63,15 @@ self.addEventListener("activate", (event) => {
 });
 
 async function networkFirstNavigation(request) {
-  const cache = await caches.open(RUNTIME_CACHE);
+  const pagesCache = await caches.open(PAGES_CACHE);
   try {
     const response = await fetch(request);
     if (isCacheableResponse(response) && new URL(request.url).pathname === "/lapor") {
-      await putRuntime("/lapor", response.clone());
+      await pagesCache.put("/lapor", response.clone());
     }
     return response;
   } catch {
-    return (await cache.match(request)) || (await cache.match("/lapor")) || (await caches.match(OFFLINE_URL)) || Response.error();
+    return (await pagesCache.match(request)) || (await pagesCache.match("/lapor")) || (await caches.match(OFFLINE_URL)) || Response.error();
   }
 }
 
@@ -79,7 +80,9 @@ async function cacheFirstAsset(request) {
   if (cached) return cached;
   try {
     const response = await fetch(request);
-    await putRuntime(request, response.clone());
+    if (isCacheableResponse(response)) {
+      await putRuntime(request, response);
+    }
     return response;
   } catch {
     return Response.error();
@@ -90,7 +93,9 @@ async function networkFirstAsset(request) {
   const cached = await caches.match(request);
   try {
     const response = await fetch(request);
-    await putRuntime(request, response.clone());
+    if (isCacheableResponse(response)) {
+      await putRuntime(request, response);
+    }
     return response;
   } catch {
     return cached || Response.error();

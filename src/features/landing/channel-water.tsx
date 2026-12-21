@@ -94,7 +94,7 @@ float derasVoronoiCaustic(vec2 p, float time) {
   return pow(clamp((a * b + c * 0.35 + 1.0) * 0.45, 0.0, 1.0), 3.4);
 }
 
-vec2 derasWaterSlope(vec2 p, float time) {
+vec2 derasWaterSlope(vec2 p, float time, vec2 rainGrad) {
   float detail = 1.0 - smoothstep(0.035, 0.22, fwidth(p.y));
   float a = p.y * 4.8 - time * 3.1 + sin(p.x * 1.15) * 0.6;
   float b = p.y * 9.7 + p.x * 2.3 - time * 5.6;
@@ -106,7 +106,7 @@ vec2 derasWaterSlope(vec2 p, float time) {
   slope += vec2(-4.7, 22.3) * (cos(c) * 0.0042 * detail);
   slope += vec2(8.1, 2.8) * (cos(d) * 0.0038);
   slope += vec2(11.4, 38.0) * (cos(e) * 0.0016 * detail);
-  slope += derasRainRipples(p, time);
+  slope += rainGrad;
   return slope;
 }
 
@@ -142,7 +142,7 @@ export function ChannelWater() {
       envMapIntensity: 1.5,
       transparent: true,
       opacity: 0.88,
-      depthWrite: true,
+      depthWrite: false,
     });
     result.onBeforeCompile = (shaderParameters) => {
       shaderParameters.uniforms.uWaterTime = timeUniform.current;
@@ -177,9 +177,9 @@ export function ChannelWater() {
           float caustic = clamp(c1 * 0.65 + c2 * 0.5, 0.0, 1.0) * lightZone;
           diffuseColor.rgb += vec3(0.24, 0.37, 0.38) * caustic * (1.0 - waterFoam) * 0.72;
 
-          // Subtle raindrop impact highlights
-          vec2 rainG = derasRainRipples(wp, uWaterTime);
-          float ringSpark = clamp(length(rainG) * 7.5, 0.0, 0.45);
+          // Subtle raindrop impact highlights (computed once per pixel and reused in normal map)
+          vec2 derasCachedRain = derasRainRipples(wp, uWaterTime);
+          float ringSpark = clamp(length(derasCachedRain) * 7.5, 0.0, 0.45);
           diffuseColor.rgb += vec3(0.32, 0.41, 0.44) * ringSpark * 0.4;
 
           // Organic wet foam along banks and debris catch line
@@ -195,14 +195,14 @@ export function ChannelWater() {
         `)
         .replace("#include <normal_fragment_maps>", /* glsl */ `
           #include <normal_fragment_maps>
-          vec2 waterSlope = derasWaterSlope(vWaterWorldPosition.xz, uWaterTime);
+          vec2 waterSlope = derasWaterSlope(vWaterWorldPosition.xz, uWaterTime, derasCachedRain);
           vec3 waterWorldNormal = normalize(vec3(-waterSlope.x, 1.0, -waterSlope.y));
           normal = normalize(mat3(viewMatrix) * waterWorldNormal);
           normal *= faceDirection;
         `)
         .replace("clearcoatNormal = nonPerturbedNormal;", "clearcoatNormal = normal;");
     };
-    result.customProgramCacheKey = () => "deras-channel-water-hd-v5";
+    result.customProgramCacheKey = () => "deras-channel-water-hd-v6";
     return result;
   }, []);
 

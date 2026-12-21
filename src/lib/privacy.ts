@@ -20,6 +20,14 @@ export function projectReportForViewer(report: Report, isOfficer: boolean): Repo
   return {
     ...report,
     reporter_name: redactReporterName(report.reporter_name),
+    ...(report.status_history
+      ? {
+          status_history: report.status_history.map((entry) => ({
+            ...entry,
+            actor: redactReporterName(entry.actor),
+          })),
+        }
+      : {}),
   };
 }
 

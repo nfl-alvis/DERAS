@@ -69,7 +69,7 @@ BEGIN
     verification_status, ai_verified, issue_type, severity,
     ai_summary, recommended_action, ai_verified_at, status
   ) VALUES (
-    report_id, lowokwaru_id, 'Pengujian Radius DERAS', -7.9386, 112.6107,
+    report_id, lowokwaru_id, 'Pengujian Radius DERAS', -7.9443, 112.6083,
     '/seed/reports/drainase-tersumbat.jpg',
     'Laporan uji untuk memastikan radius geospasial menghitung koordinat aktual.',
     'verified', true, 'drainase_tersumbat', 'parah',
@@ -96,7 +96,7 @@ DECLARE
   lowokwaru_id constant uuid := '10000000-0000-4000-8000-000000000002';
 BEGIN
   UPDATE public.zones
-  SET lat = -7.9385, lng = 112.6106
+  SET lat = -7.9442, lng = 112.6082
   WHERE id = lowokwaru_id;
 
   IF (SELECT risk_score FROM public.zones WHERE id = lowokwaru_id) <> 5 THEN
@@ -104,7 +104,7 @@ BEGIN
   END IF;
 
   UPDATE public.zones
-  SET lat = -7.9532, lng = 112.6147
+  SET lat = -7.9570, lng = 112.6324
   WHERE id = lowokwaru_id;
 
   IF (SELECT risk_score FROM public.zones WHERE id = lowokwaru_id) <> 3 THEN
@@ -132,7 +132,7 @@ BEGIN
     verification_status, ai_verified, issue_type, status
   ) VALUES (
     '20000000-0000-4000-8000-000000000098', lowokwaru_id,
-    'Pengujian Penolakan DERAS', -7.9533, 112.6149,
+    'Pengujian Penolakan DERAS', -7.9571, 112.6325,
     '/seed/reports/drainase-tersumbat.jpg',
     'Foto pengujian yang ditolak agar tidak memengaruhi skor zona.',
     'rejected', false, 'tidak_valid', 'ditolak'
@@ -182,6 +182,15 @@ BEGIN
   ) <> 'simulasi' THEN
     RAISE EXCEPTION 'Simulation reset was not labeled as a simulation in history';
   END IF;
+  IF (
+    SELECT risk_score
+    FROM public.zone_risk_history
+    WHERE zone_id = lowokwaru_id
+    ORDER BY recorded_at DESC
+    LIMIT 1
+  ) <> 3 THEN
+    RAISE EXCEPTION 'Latest zone_risk_history row is stale after simulation reset';
+  END IF;
 END;
 $$;
 
@@ -192,9 +201,13 @@ BEGIN
   IF (SELECT count(*) FROM public.zones) <> 6 THEN
     RAISE EXCEPTION 'Anonymous map client cannot read seeded zones';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.reports WHERE status = 'ditolak') THEN
-    RAISE EXCEPTION 'Anonymous client can read rejected reports';
-  END IF;
+
+  BEGIN
+    PERFORM 1 FROM public.reports LIMIT 1;
+    RAISE EXCEPTION 'Anonymous client can directly SELECT public.reports';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
 
   BEGIN
     INSERT INTO public.zones (name, district, adm4_code, lat, lng)

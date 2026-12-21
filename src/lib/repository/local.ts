@@ -336,11 +336,12 @@ export class LocalRepository implements DerasRepository {
 
   async createReport(input: CreateReportInput): Promise<Report> {
     const id = randomUUID();
+    const isRejected = input.verificationStatus === "rejected";
     const extension = extensionForMime(input.mime);
-    const imagePath = `local:images/${id}.${extension}`;
+    const imagePath = isRejected ? "rejected:omitted" : `local:images/${id}.${extension}`;
     const status = input.verificationStatus === "verified"
       ? "aktif"
-      : input.verificationStatus === "rejected" ? "ditolak" : "menunggu_verifikasi";
+      : isRejected ? "ditolak" : "menunggu_verifikasi";
     const now = new Date().toISOString();
     await this.transaction(async (state) => {
       const report: Report = {
@@ -354,7 +355,7 @@ export class LocalRepository implements DerasRepository {
         verification_status: input.verificationStatus,
         ai_verified: input.verificationStatus === "verified",
         issue_type: input.verification.issue_type,
-        severity: input.verificationStatus === "rejected" ? null : input.verification.severity,
+        severity: isRejected ? null : input.verification.severity,
         ai_confidence: input.verification.confidence,
         ai_summary: input.verification.summary,
         recommended_action: input.verification.recommended_action,
@@ -367,6 +368,10 @@ export class LocalRepository implements DerasRepository {
         created_at: now,
         updated_at: now,
       };
+      if (isRejected) {
+        state.reports.push(report);
+        return;
+      }
       const relative = imagePath.slice("local:".length);
       const destination = path.join(this.dataDirectory, relative);
       await mkdir(path.dirname(destination), { recursive: true });
@@ -457,7 +462,7 @@ export class LocalRepository implements DerasRepository {
   }
 
   async moderateReport(id: string, input: ModerateReportInput): Promise<Report | null> {
-    return this.transaction((state) => {
+    return this.transaction(async (state) => {
       const report = state.reports.find((candidate) => candidate.id === id);
       if (!report || report.verification_status !== "review_required") return null;
       const now = new Date().toISOString();
@@ -475,16 +480,24 @@ export class LocalRepository implements DerasRepository {
           { status: "aktif" as const, at: now, actor: input.actor, note: cleanNote || "Disetujui melalui tinjauan petugas." },
         ].slice(-20);
       } else {
+        const previousImage = report.image_url;
         report.verification_status = "rejected";
         report.ai_verified = false;
         report.status = "ditolak";
         report.severity = null;
+        report.image_url = "rejected:omitted";
         report.rejection_reason = cleanNote || "Ditolak melalui tinjauan petugas.";
         report.updated_at = now;
         report.status_history = [
           ...(report.status_history ?? []),
           { status: "ditolak" as const, at: now, actor: input.actor, note: report.rejection_reason },
         ].slice(-20);
+        if (previousImage.startsWith("local:images/")) {
+          const resolved = path.resolve(this.dataDirectory, previousImage.slice("local:".length));
+          if (resolved.startsWith(path.resolve(this.dataDirectory) + path.sep)) {
+            await rm(resolved, { force: true });
+          }
+        }
       }
       this.recalculate(state, this.affectedZoneIdsForPoint(state, report));
       return this.withSignedUrls(state, [report])[0];

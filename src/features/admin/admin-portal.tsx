@@ -28,16 +28,10 @@ import type {
 import { formatDateTime, readApiError } from "@/features/radar/formatters";
 import styles from "./admin.module.css";
 
-function resolveMainSiteUrl(path: string): string {
+function resolveConfiguredMainSiteUrl(path: string): string {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "");
   if (configured && /^https?:\/\//i.test(configured)) {
     return `${configured}${path}`;
-  }
-  if (typeof window !== "undefined") {
-    const host = window.location.host;
-    if (/^admin\./i.test(host)) {
-      return `${window.location.protocol}//${host.replace(/^admin\./i, "")}${path}`;
-    }
   }
   return path;
 }
@@ -58,7 +52,17 @@ export function AdminPortal() {
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const dataReqRef = useRef<AbortController | null>(null);
-  const radarUrl = resolveMainSiteUrl("/dashboard");
+  const [radarUrl, setRadarUrl] = useState(() => resolveConfiguredMainSiteUrl("/dashboard"));
+
+  useEffect(() => {
+    const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+    if (configured && /^https?:\/\//i.test(configured)) return;
+    if (/^admin\./i.test(window.location.host)) {
+      const next = `${window.location.protocol}//${window.location.host.replace(/^admin\./i, "")}/dashboard`;
+      const timer = window.setTimeout(() => setRadarUrl(next), 0);
+      return () => window.clearTimeout(timer);
+    }
+  }, []);
 
   const loadSession = useCallback(async () => {
     setAuthError(null);
@@ -216,22 +220,30 @@ export function AdminPortal() {
         {dataError && <p className={styles.msgErr} role="alert">{dataError}</p>}
         {dataLoading && !summary && <p className={styles.eyebrow} role="status">Memuat data konsol admin...</p>}
 
-        {tab === "ringkasan" && summary && <OverviewTab summary={summary} radarUrl={radarUrl} />}
+        {tab === "ringkasan" && summary && (
+          <div role="tabpanel" aria-label="Ringkasan"><OverviewTab summary={summary} radarUrl={radarUrl} /></div>
+        )}
         {tab === "petugas" && (
-          <OfficersTab
-            officers={officers}
-            currentSessionId={session.sub}
-            onChanged={() => void loadAdminData()}
-          />
+          <div role="tabpanel" aria-label="Akun Petugas">
+            <OfficersTab
+              officers={officers}
+              currentSessionId={session.sub}
+              onChanged={() => void loadAdminData()}
+            />
+          </div>
         )}
         {tab === "pengaturan" && summary && (
-          <SettingsTab
-            key={summary.updated_at}
-            initial={summary.settings}
-            onSaved={() => void loadAdminData()}
-          />
+          <div role="tabpanel" aria-label="Pengaturan">
+            <SettingsTab
+              key={JSON.stringify(summary.settings)}
+              initial={summary.settings}
+              onSaved={() => void loadAdminData()}
+            />
+          </div>
         )}
-        {tab === "audit" && <AuditTab entries={auditLog} />}
+        {tab === "audit" && (
+          <div role="tabpanel" aria-label="Log Audit"><AuditTab entries={auditLog} /></div>
+        )}
       </main>
     </div>
   );
@@ -427,6 +439,7 @@ function OfficersTab({
   const [active, setActive] = useState(true);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   const resetForm = () => {
     setEditingId(null);
@@ -445,6 +458,10 @@ function OfficersTab({
     setActive(officer.active);
     setPassword("");
     setFeedback(null);
+    window.setTimeout(() => {
+      nameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      nameInputRef.current?.focus();
+    }, 0);
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -522,7 +539,7 @@ function OfficersTab({
           <div className={styles.formGrid}>
             <label className={styles.field}>
               <span>Nama lengkap</span>
-              <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Contoh: Raka Pratama" maxLength={60} />
+              <input ref={nameInputRef} required value={name} onChange={(e) => setName(e.target.value)} placeholder="Contoh: Raka Pratama" maxLength={60} />
             </label>
             <label className={styles.field}>
               <span>Email</span>
@@ -715,7 +732,7 @@ function SettingsTab({
             {busy && <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />}
             Simpan pengaturan
           </button>
-          {feedback && <p className={feedback.kind === "ok" ? styles.msgOk : styles.msgErr} role="status">{feedback.text}</p>}
+          {feedback && <p className={feedback.kind === "ok" ? styles.msgOk : styles.msgErr} role={feedback.kind === "ok" ? "status" : "alert"}>{feedback.text}</p>}
         </div>
       </form>
     </section>
@@ -723,39 +740,54 @@ function SettingsTab({
 }
 
 function AuditTab({ entries }: { entries: AdminAuditEntry[] }) {
+  const [visibleCount, setVisibleCount] = useState(25);
+  const visibleEntries = entries.slice(0, visibleCount);
   return (
     <section className={styles.panel}>
       <div className={styles.panelHead}>
         <div>
           <h2>Log Audit Admin</h2>
-          <p>Mencatat aktivitas login admin, pengelolaan akun petugas, dan perubahan pengaturan sistem.</p>
+          <p>Mencatat aktivitas login admin, pengelolaan akun petugas, pengelolaan zona, dan perubahan pengaturan sistem.</p>
         </div>
       </div>
       {entries.length === 0 ? (
         <div className={styles.emptyState}>Belum ada aktivitas admin tercatat.</div>
       ) : (
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Waktu</th>
-                <th>Aktor</th>
-                <th>Aksi</th>
-                <th>Ringkasan</th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((entry) => (
-                <tr key={entry.id}>
-                  <td style={{ whiteSpace: "nowrap" }}>{formatDateTime(entry.created_at)}</td>
-                  <td><strong>{entry.actor_name}</strong></td>
-                  <td><span className={styles.badgeRole}>{entry.action}</span></td>
-                  <td>{entry.summary}</td>
+        <>
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>Waktu</th>
+                  <th>Aktor</th>
+                  <th>Aksi</th>
+                  <th>Ringkasan</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {visibleEntries.map((entry) => (
+                  <tr key={entry.id}>
+                    <td style={{ whiteSpace: "nowrap" }}>{formatDateTime(entry.created_at)}</td>
+                    <td><strong>{entry.actor_name}</strong></td>
+                    <td><span className={styles.badgeRole}>{entry.action}</span></td>
+                    <td>{entry.summary}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {entries.length > visibleCount && (
+            <div style={{ marginTop: 12 }}>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={() => setVisibleCount((c) => c + 25)}
+              >
+                Tampilkan lebih banyak ({entries.length - visibleCount} tersisa)
+              </button>
+            </div>
+          )}
+        </>
       )}
     </section>
   );

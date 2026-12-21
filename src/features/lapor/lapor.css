@@ -751,6 +751,20 @@ body:has(.lapor-offline-page) {
 
 /* History */
 .lapor-history { display: grid; gap: 12px; }
+.lapor-view-enter { animation: lapor-fade-in 180ms ease-out; }
+@keyframes lapor-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+.lapor-history-notice { display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-left: 2px solid var(--warn); background: rgb(245 158 11 / 10%); color: #fde68a; font-size: 12px; }
+.lapor-history-notice p { margin: 0; }
+.lapor-loading-state { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 24px 12px; color: var(--muted); font-size: 13px; }
+.lapor-report-status { font-weight: 650; text-transform: capitalize; color: var(--text); }
+.lapor-status-text-selesai { color: #86efac; }
+.lapor-status-text-ditangani { color: #fcd34d; }
+.lapor-status-text-aktif { color: #7dd3fc; }
+.lapor-status-text-ditolak { color: #fca5a5; }
+.lapor-history-summary, .lapor-history-rejection { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.lapor-history-summary strong, .lapor-history-rejection strong { display: block; color: var(--ink); font-size: 11px; }
+.lapor-history-rejection strong { color: #fca5a5; }
+.lapor-demo-note { display: inline-block; margin-top: 6px; padding: 2px 6px; border: 1px solid rgb(169 158 196 / 45%); border-radius: 3px; color: #ddd6fe; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; }
 .lapor-history-toolbar { display: flex; align-items: center; justify-content: space-between; }
 .lapor-history-toolbar p { margin: 0; color: var(--muted); font-size: 12px; }
 .lapor-history-toolbar p strong { color: var(--ink); font-size: 16px; }
@@ -843,6 +857,7 @@ body:has(.lapor-offline-page) {
   .lapor-map-bottom-strip { display: none; }
   .lapor-photo-actions { grid-template-columns: 1fr; }
   .lapor-capture-primary, .lapor-capture-secondary { min-height: 54px; }
+  .lapor-draft-actions button, .lapor-gps-chip, .lapor-layer-switcher button, .lapor-map-gps-pill { min-height: 44px; }
   .lapor-dispatch-form textarea, .lapor-dispatch-form input { font-size: 16px; }
 }
 

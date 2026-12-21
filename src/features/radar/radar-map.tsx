@@ -19,6 +19,7 @@ interface RadarMapProps {
   reports: Report[];
   selectedZoneId: string | null;
   highlightedAdm4?: string | null;
+  isFiltered?: boolean;
   onSelectZone: (id: string) => void;
   onSelectUnmonitored?: (kelurahan: KelurahanProperties) => void;
   onOpenReport: (report: Report) => void;
@@ -130,7 +131,7 @@ function FitZonesButton({ zones }: { zones: ZoneSnapshot[] }) {
   );
 }
 
-export default function RadarMap({ zones, reports, selectedZoneId, highlightedAdm4 = null, onSelectZone, onSelectUnmonitored, onOpenReport }: RadarMapProps) {
+export default function RadarMap({ zones, reports, selectedZoneId, highlightedAdm4 = null, isFiltered = false, onSelectZone, onSelectUnmonitored, onOpenReport }: RadarMapProps) {
   const defaultCenter: [number, number] = [Number(process.env.NEXT_PUBLIC_DEFAULT_MAP_LAT) || -7.9839, Number(process.env.NEXT_PUBLIC_DEFAULT_MAP_LNG) || 112.6214];
   const defaultZoom = Number(process.env.NEXT_PUBLIC_DEFAULT_MAP_ZOOM) || 13;
   const [basemap, setBasemap] = useState<BasemapKey>(() => {
@@ -159,13 +160,14 @@ export default function RadarMap({ zones, reports, selectedZoneId, highlightedAd
     sedang: L.divIcon({ className: styles.reportIcon, html: '<span class="report-dot report-dot--medium"></span>', iconSize: [44, 44], iconAnchor: [22, 22], popupAnchor: [0, -19] }),
     parah: L.divIcon({ className: styles.reportIcon, html: '<span class="report-dot report-dot--high"></span>', iconSize: [44, 44], iconAnchor: [22, 22], popupAnchor: [0, -21] }),
   }), []);
-  const visibleReports = reports.filter(
-    (report) =>
-      report.ai_verified &&
-      report.verification_status === "verified" &&
-      report.status !== "ditolak" &&
-      (zones.length === 0 || !report.zone_id || zones.some((z) => z.id === report.zone_id)),
-  );
+  const visibleReports = reports.filter((report) => {
+    if (!report.ai_verified || report.verification_status !== "verified" || report.status === "ditolak") {
+      return false;
+    }
+    if (zones.length === 0) return false;
+    if (report.zone_id) return zones.some((z) => z.id === report.zone_id);
+    return !isFiltered;
+  });
   const zoneById = useMemo(() => new Map(zones.map((zone) => [zone.id, zone])), [zones]);
   const activeTile = BASEMAPS[basemap];
 

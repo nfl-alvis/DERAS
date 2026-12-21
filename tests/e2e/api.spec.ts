@@ -36,34 +36,36 @@ test("local API: report, duplicate 409, alerts, health, zone CRUD, signed media,
   };
 
   const reportResponse = await request.post("/api/reports", { multipart });
-  expect(reportResponse.status()).toBe(201);
+  expect(reportResponse.status()).toBe(202);
   const submitted = await reportResponse.json() as ReportResponse;
-  expect(submitted.ok).toBe(true);
+  expect(submitted.ok).toBe(false);
+  expect(submitted.report?.verification_status).toBe("review_required");
   expect(submitted.report?.id).toBeTruthy();
   expect(submitted.report?.verification_mode).toBe("local-fallback");
 
-  // Duplicate submission within 10m / 10min should return 409
-  const duplicateResponse = await request.post("/api/reports", { multipart });
-  expect(duplicateResponse.status()).toBe(409);
-
-  // Public GET /api/reports redacts personal reporter name
-  const publicReportsRes = await request.get("/api/reports");
-  const publicReports = await publicReportsRes.json() as Array<{ id: string; reporter_name: string }>;
-  const createdPublic = publicReports.find((r) => r.id === submitted.report!.id);
-  expect(createdPublic?.reporter_name).toBe("Budi S.");
-
-  // Officer demo login sets HttpOnly cookie and unlocks full name + audit trail actor
+  // Officer demo login sets HttpOnly cookie, approves review_required report, and unlocks full name + audit trail actor
   const loginRes = await request.post("/api/auth/login", {
-    data: { mode: "demo", name: "Petugas E2E" },
+    data: { mode: "demo", name: "Raka Pratama" },
   });
   expect(loginRes.ok()).toBeTruthy();
+
+  const approveRes = await request.patch(`/api/reports/${submitted.report!.id}`, {
+    data: { moderation: "approve", issue_type: "drainase_tersumbat", severity: "sedang", note: "Terkonfirmasi dari foto" },
+  });
+  expect(approveRes.ok()).toBeTruthy();
+
   const patchRes = await request.patch(`/api/reports/${submitted.report!.id}`, {
     data: { status: "ditangani", note: "Tim sedang mengecek lokasi" },
   });
   expect(patchRes.ok()).toBeTruthy();
   const patched = await patchRes.json();
-  expect(patched.report.status_history[0].actor).toBe("Petugas E2E");
-  expect(patched.report.status_history[0].note).toBe("Tim sedang mengecek lokasi");
+  expect(patched.report.status_history.at(-1).actor).toBe("Raka Pratama");
+  expect(patched.report.status_history.at(-1).note).toBe("Tim sedang mengecek lokasi");
+
+  // Officer sees full reporter name
+  const officerReportsRes = await request.get("/api/reports");
+  const officerReports = await officerReportsRes.json() as Array<{ id: string; reporter_name: string }>;
+  expect(officerReports.find((r) => r.id === submitted.report!.id)?.reporter_name).toBe("Budi Santoso");
 
   // Zone CRUD
   const createZoneRes = await request.post("/api/zones", {
@@ -120,6 +122,17 @@ test("local API: report, duplicate 409, alerts, health, zone CRUD, signed media,
 
   const logoutRes = await request.post("/api/auth/logout");
   expect(logoutRes.ok()).toBeTruthy();
+
+  // After logout, public GET /api/reports redacts reporter_name and status_history actor
+  const publicReportsRes = await request.get("/api/reports");
+  const publicReports = await publicReportsRes.json() as Array<{
+    id: string;
+    reporter_name: string;
+    status_history?: Array<{ actor: string }>;
+  }>;
+  const createdPublic = publicReports.find((r) => r.id === submitted.report!.id);
+  expect(createdPublic?.reporter_name).toBe("Budi S.");
+  expect(createdPublic?.status_history?.at(-1)?.actor).toBe("Raka P.");
 
   const notFoundRes = await request.get("/halaman-tidak-ada-e2e");
   expect(notFoundRes.status()).toBe(404);

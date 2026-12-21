@@ -36,7 +36,7 @@ const RISK_ROWS = [
     key: "alert",
     status: "SIAGA",
     range: "6 ke atas",
-    condition: "Hujan lebat bertemu saluran tersumbat di dalam radius 1 km.",
+    condition: "Hujan lebat bertemu saluran tersumbat di dalam radius zona pemantauan (default 1 km).",
     action: "Peringatan dini diterbitkan untuk RT/RW dan warga di zona terkait.",
   },
 ] as const;
@@ -148,7 +148,7 @@ export function LandingPage() {
               <p className="landing-step-label">Perhitungan risiko</p>
               <h2 id="landing-risk-title">Skor hujan dan sumbatan dihitung bersama</h2>
               <p>
-                Prakiraan cuaca mikro BMKG per kelurahan dijumlahkan dengan bobot laporan aktif dalam radius 1 km dari titik pengamatan. Sumber data tiap zona tetap dicantumkan secara terbuka.
+                Prakiraan cuaca mikro BMKG per kelurahan dijumlahkan dengan bobot laporan aktif dalam radius zona pemantauan (default 1 km). Sumber data tiap zona tetap dicantumkan secara terbuka.
               </p>
               <p className="landing-formula-inline">
                 Hujan (1 sampai 5) + bobot sumbatan = skor risiko

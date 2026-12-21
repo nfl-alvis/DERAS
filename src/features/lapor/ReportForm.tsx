@@ -32,7 +32,7 @@ import { saveDraft, type OfflineReportDraft } from "./offline-queue";
 import { isValidCoordinates, type useGeolocation } from "./use-geolocation";
 import { VerificationCard } from "./VerificationCard";
 
-const MAX_FILE_SIZE = 5 * 1024 * 1024;
+const MAX_FILE_SIZE = 4 * 1024 * 1024;
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 type ReportFormProps = {
@@ -91,6 +91,8 @@ export function ReportForm({
   const [kelurahanFeatures, setKelurahanFeatures] = useState<Array<GeoFeature<KelurahanProperties>>>([]);
   const cameraInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
+  const previewImgRef = useRef<HTMLImageElement>(null);
+  const dragDepthRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -107,17 +109,14 @@ export function ReportForm({
     return findKelurahanContainingPoint(coordinates.lat, coordinates.lng, kelurahanFeatures);
   }, [coordinates, kelurahanFeatures]);
 
-  const [preview, setPreview] = useState<string | null>(null);
-
   useEffect(() => {
-    if (!photo) {
-      const clear = window.setTimeout(() => setPreview(null), 0);
-      return () => window.clearTimeout(clear);
-    }
+    if (!photo) return;
+    const img = previewImgRef.current;
+    if (!img) return;
     const objectUrl = URL.createObjectURL(photo);
-    const timer = window.setTimeout(() => setPreview(objectUrl), 0);
+    img.src = objectUrl;
     return () => {
-      window.clearTimeout(timer);
+      img.removeAttribute("src");
       URL.revokeObjectURL(objectUrl);
     };
   }, [photo]);
@@ -154,11 +153,15 @@ export function ReportForm({
     setResult(null);
     if (!file) return;
     if (!ALLOWED_TYPES.includes(file.type)) {
+      if (cameraInput.current) cameraInput.current.value = "";
+      if (galleryInput.current) galleryInput.current.value = "";
       setPhoto(null);
       setPhotoError("Format foto harus JPEG, PNG, atau WebP.");
       return;
     }
     if (file.size === 0) {
+      if (cameraInput.current) cameraInput.current.value = "";
+      if (galleryInput.current) galleryInput.current.value = "";
       setPhoto(null);
       setPhotoError("File foto kosong.");
       return;
@@ -167,8 +170,10 @@ export function ReportForm({
     try {
       const processed = await compressReportImage(file);
       if (processed.file.size > MAX_FILE_SIZE) {
+        if (cameraInput.current) cameraInput.current.value = "";
+        if (galleryInput.current) galleryInput.current.value = "";
         setPhoto(null);
-        setPhotoError("Ukuran foto masih melebihi 5 MB setelah kompresi.");
+        setPhotoError("Ukuran foto masih melebihi 4 MB setelah kompresi.");
         return;
       }
       setPhoto(processed.file);
@@ -318,13 +323,21 @@ export function ReportForm({
       {/* Photo dropzone */}
       <div
         className={`lapor-photo-stage${dragActive ? " lapor-drop-active" : ""}`}
-        onDragOver={(event) => {
+        onDragEnter={(event) => {
           event.preventDefault();
+          dragDepthRef.current += 1;
           if (!busy) setDragActive(true);
         }}
-        onDragLeave={() => setDragActive(false)}
+        onDragOver={(event) => {
+          event.preventDefault();
+        }}
+        onDragLeave={() => {
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) setDragActive(false);
+        }}
         onDrop={(event) => {
           event.preventDefault();
+          dragDepthRef.current = 0;
           setDragActive(false);
           if (!busy) void choosePhoto(event.dataTransfer.files?.[0]);
         }}
@@ -334,10 +347,10 @@ export function ReportForm({
           {photo ? <span className="lapor-done-badge"><Check size={13} aria-label="Siap" /></span> : null}
         </div>
 
-        {preview && photo ? (
+        {photo ? (
           <div className="lapor-photo-preview">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={preview} alt="Pratinjau foto laporan yang akan dikirim" />
+            <img ref={previewImgRef} alt="Pratinjau foto laporan yang akan dikirim" />
             <div className="lapor-photo-overlay">
               <span className="tabular-nums">
                 <FileImage size={14} aria-hidden="true" /> {formatFileSize(photo.size)}
@@ -401,8 +414,9 @@ export function ReportForm({
           maxLength={1000}
           disabled={busy}
           aria-invalid={Boolean(visibleError("description"))}
+          aria-describedby={visibleError("description") ? "description-error" : undefined}
         />
-        {visibleError("description") ? <p className="lapor-field-error" role="alert">{visibleError("description")}</p> : null}
+        {visibleError("description") ? <p id="description-error" className="lapor-field-error" role="alert">{visibleError("description")}</p> : null}
 
         <label className="lapor-field-label" htmlFor="reporter-name">
           Nama pelapor <span>Opsional (disamarkan ke publik)</span>

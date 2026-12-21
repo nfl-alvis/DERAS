@@ -168,6 +168,7 @@ export default function LocationMap({
     }
   });
   const [tileError, setTileError] = useState(false);
+  const errorCountRef = useRef(0);
 
   const activeLayer = BASEMAPS[basemap];
   const center = useMemo<[number, number]>(
@@ -203,10 +204,18 @@ export default function LocationMap({
           key={basemap}
           eventHandlers={{
             tileerror: () => {
-              if (basemap !== "street") setBasemap("street");
-              else setTileError(true);
+              errorCountRef.current += 1;
+              if (basemap !== "street" && errorCountRef.current >= 3) {
+                errorCountRef.current = 0;
+                setBasemap("street");
+              } else {
+                setTileError(true);
+              }
             },
-            tileload: () => setTileError(false),
+            tileload: () => {
+              errorCountRef.current = 0;
+              setTileError(false);
+            },
           }}
           attribution={activeLayer.attribution}
           url={activeLayer.url}
@@ -254,6 +263,7 @@ export default function LocationMap({
         <MapHudControls
           basemap={basemap}
           onBasemapChange={(next) => {
+            errorCountRef.current = 0;
             setTileError(false);
             setBasemap(next);
             try {

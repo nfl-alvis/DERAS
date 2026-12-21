@@ -1,4 +1,4 @@
-export const MAX_REPORT_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_REPORT_IMAGE_BYTES = 4 * 1024 * 1024;
 export const MAX_REPORT_DESCRIPTION_LENGTH = 1000;
 export const MAX_REPORTER_NAME_LENGTH = 80;
 
@@ -32,7 +32,7 @@ export function detectImageMime(bytes: Uint8Array): SupportedImageMime | null {
 export function validateImage(bytes: Uint8Array, declaredMime: string): SupportedImageMime {
   if (bytes.length === 0) throw new InputValidationError("Foto laporan wajib diisi.", "image");
   if (bytes.length > MAX_REPORT_IMAGE_BYTES) {
-    throw new InputValidationError("Ukuran foto maksimum 5 MB.", "image");
+    throw new InputValidationError("Ukuran foto maksimum 4 MB.", "image");
   }
   const detected = detectImageMime(bytes);
   if (!detected) {
@@ -77,7 +77,7 @@ export async function validateReportForm(form: FormData): Promise<ValidatedRepor
     throw new InputValidationError("Foto laporan wajib diisi.", "image");
   }
   if (image.size > MAX_REPORT_IMAGE_BYTES) {
-    throw new InputValidationError("Ukuran foto maksimum 5 MB.", "image");
+    throw new InputValidationError("Ukuran foto maksimum 4 MB.", "image");
   }
   const bytes = new Uint8Array(await image.arrayBuffer());
   const mime = validateImage(bytes, image.type);

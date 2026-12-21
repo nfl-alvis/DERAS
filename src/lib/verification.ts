@@ -83,9 +83,9 @@ export function localFallbackVerification(description: string, reason?: string):
       is_valid: isValid,
       issue_type: isValid ? issue : "tidak_valid",
       severity: hasSeverity ? "parah" : hasModerateSeverity ? "sedang" : "ringan",
-      confidence: isValid ? 0.6 : 0.25,
+      confidence: isValid ? 0.55 : 0.25,
       summary: isValid
-        ? `Penapisan lokal menemukan deskripsi masalah drainase yang relevan; isi visual foto belum diperiksa AI.${explanation}`
+        ? `Penapisan lokal menemukan deskripsi masalah drainase yang relevan; isi visual foto belum diperiksa AI dan menunggu tinjauan petugas.${explanation}`
         : `Foto telah diterima, tetapi deskripsi belum cukup spesifik untuk penapisan lokal.${explanation}`,
       recommended_action: isValid
         ? "Petugas perlu memeriksa foto dan lokasi laporan; bersihkan saluran bila sumbatan terkonfirmasi."
@@ -93,7 +93,8 @@ export function localFallbackVerification(description: string, reason?: string):
       rejection_reason: isValid ? undefined : "Deskripsi belum menunjukkan objek drainase dan masalah yang jelas.",
     },
     verificationMode: "local-fallback",
-    verificationStatus: isValid ? "verified" : hasDrainageObject || hasProblem ? "review_required" : "rejected",
+    // Never auto-verify text-only submissions without visual inspection.
+    verificationStatus: hasDrainageObject || hasProblem ? "review_required" : "rejected",
     model: "local-metadata-fallback",
   };
 }

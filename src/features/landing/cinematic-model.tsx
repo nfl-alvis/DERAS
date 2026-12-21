@@ -22,7 +22,7 @@ function ConcreteCulvert({ textures, anisotropy }: { textures: DrainageTextureLi
     () => ({
       vault: clonePbrSet(textures.concrete, 0.36, 0.36, anisotropy),
       rib: clonePbrSet(textures.concrete, 1.8, 0.45, anisotropy),
-      headwall: clonePbrSet(textures.concrete, 2.4, 1.6, anisotropy),
+      headwall: clonePbrSet(textures.concrete, 0.28, 0.28, anisotropy),
       wetPlaster: clonePbrSet(textures.mossyPlaster, 5.2, 1.15, anisotropy),
       wingStone: clonePbrSet(textures.mossyStone, 2.2, 1.8, anisotropy),
       rustPipe: clonePbrSet(textures.rustyMetal, 1.2, 1.2, anisotropy),

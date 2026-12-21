@@ -13,21 +13,6 @@ export function serverError(error: unknown): NextResponse {
   return json({ error: "Layanan DERAS sedang tidak tersedia. Silakan coba kembali." }, 500);
 }
 
-export function requireDemoKey(request: Request): NextResponse | null {
-  const configured = process.env.DEMO_SIMULATION_KEY?.trim();
-  if (configured) {
-    const provided = request.headers.get("x-demo-key")?.trim() ?? "";
-    if (!provided || !safeSecretEqual(provided, configured)) {
-      return json({ error: "Kunci demo tidak valid atau tidak diberikan." }, 401);
-    }
-    return null;
-  }
-  if (isProductionStrict()) {
-    return json({ error: "DEMO_SIMULATION_KEY belum dikonfigurasi pada server produksi." }, 503);
-  }
-  return null;
-}
-
 export function requireOfficerKey(request: Request, purpose = "mengakses operasi petugas"): NextResponse | null {
   const configured = process.env.OFFICER_API_KEY?.trim();
   if (configured) {

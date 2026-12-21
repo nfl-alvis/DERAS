@@ -41,18 +41,19 @@ const OWN_REPORTS_KEY = "deras.own-report-ids.v1";
 const OWN_STATUSES_KEY = "deras.own-report-statuses.v1";
 
 function DraftThumbnail({ blob, alt }: { blob: Blob; alt: string }) {
-  const [url, setUrl] = useState<string | null>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
   useEffect(() => {
+    const img = imgRef.current;
+    if (!img) return;
     const objectUrl = URL.createObjectURL(blob);
-    const timer = window.setTimeout(() => setUrl(objectUrl), 0);
+    img.src = objectUrl;
     return () => {
-      window.clearTimeout(timer);
+      img.removeAttribute("src");
       URL.revokeObjectURL(objectUrl);
     };
   }, [blob]);
-  if (!url) return <div className="lapor-draft-thumb" aria-hidden="true" />;
   // eslint-disable-next-line @next/next/no-img-element
-  return <img className="lapor-draft-thumb" src={url} alt={alt} />;
+  return <img ref={imgRef} className="lapor-draft-thumb" alt={alt} />;
 }
 
 function readOwnIds() {
@@ -152,13 +153,28 @@ export function LaporApp() {
       if (!ids.includes(report.id)) continue;
       const oldStatus = previous[report.id];
       if (oldStatus && oldStatus !== report.status && canNotify) {
-        try {
-          new Notification("Pembaruan status laporan DERAS", {
-            body: `Laporan "${report.description.slice(0, 60)}" berubah dari ${oldStatus} menjadi ${report.status}.`,
-            tag: `deras-status-${report.id}-${report.status}`,
-          });
-        } catch {
-          // Sebagian peramban seluler membatasi konstruktor Notification tanpa SW.
+        const title = "Pembaruan status laporan DERAS";
+        const options: NotificationOptions = {
+          body: `Laporan "${report.description.slice(0, 60)}" berubah dari ${oldStatus} menjadi ${report.status}.`,
+          tag: `deras-status-${report.id}-${report.status}`,
+          data: { url: "/lapor" },
+        };
+        if ("serviceWorker" in navigator) {
+          void navigator.serviceWorker.ready
+            .then((registration) => registration.showNotification(title, options))
+            .catch(() => {
+              try {
+                new Notification(title, options);
+              } catch {
+                // Sebagian peramban seluler membatasi konstruktor Notification tanpa SW.
+              }
+            });
+        } else {
+          try {
+            new Notification(title, options);
+          } catch {
+            // Sebagian peramban seluler membatasi konstruktor Notification tanpa SW.
+          }
         }
       }
       nextMap[report.id] = report.status;
@@ -272,7 +288,7 @@ export function LaporApp() {
         onProgress: () => undefined,
         onVerifying: () => undefined,
       });
-      if (!response.ok && !response.report) {
+      if (!response.ok && (!response.report || response.report.verification_status === "rejected")) {
         setDraftFeedback({
           kind: "error",
           text: response.message || "Draf ditolak verifikasi. Periksa foto/deskripsi lalu kirim ulang.",

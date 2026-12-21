@@ -25,21 +25,29 @@ export function getAuthMode(): "supabase" | "key" | "demo-open" {
   return "demo-open";
 }
 
-async function resolveSessionSecret(): Promise<string | null> {
+type SessionScope = "officer" | "admin";
+
+async function resolveSessionSecret(scope: SessionScope = "officer"): Promise<Buffer | null> {
   const envSecret =
     process.env.OFFICER_SESSION_SECRET?.trim() ||
     process.env.ADMIN_API_KEY?.trim() ||
     process.env.OFFICER_API_KEY?.trim();
-  if (envSecret && envSecret.length >= 8) return envSecret;
-  if (isProductionStrict()) {
+  let baseSecret: string | null = null;
+  if (envSecret && envSecret.length >= 8) {
+    baseSecret = envSecret;
+  } else if (isProductionStrict()) {
     const serviceRole = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-    return serviceRole && serviceRole.length >= 20 ? serviceRole : null;
+    baseSecret = serviceRole && serviceRole.length >= 20 ? serviceRole : null;
+  } else {
+    const repo = getRepository();
+    if (repo instanceof LocalRepository) {
+      baseSecret = await repo.getOrCreateSessionSecret();
+    } else {
+      baseSecret = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || null;
+    }
   }
-  const repo = getRepository();
-  if (repo instanceof LocalRepository) {
-    return repo.getOrCreateSessionSecret();
-  }
-  return process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || null;
+  if (!baseSecret) return null;
+  return createHmac("sha256", baseSecret).update(`deras-session:${scope}:v1`).digest();
 }
 
 function parseCookieHeader(header: string | null, name: string): string | null {
@@ -55,7 +63,7 @@ function parseCookieHeader(header: string | null, name: string): string | null {
   return null;
 }
 
-function signPayload(payloadB64: string, secret: string): string {
+function signPayload(payloadB64: string, secret: Buffer): string {
   return createHmac("sha256", secret).update(payloadB64).digest("base64url");
 }
 
@@ -63,8 +71,9 @@ const VALID_PROVIDERS = new Set(["officer-key", "admin-key", "supabase", "local-
 
 export async function createOfficerSessionToken(
   session: Omit<OfficerSession, "exp">,
+  scope: SessionScope = "officer",
 ): Promise<{ token: string; session: OfficerSession } | null> {
-  const secret = await resolveSessionSecret();
+  const secret = await resolveSessionSecret(scope);
   if (!secret) return null;
   const full: OfficerSession = {
     ...session,
@@ -75,14 +84,17 @@ export async function createOfficerSessionToken(
   return { token: `${payloadB64}.${sig}`, session: full };
 }
 
-export async function verifyOfficerSessionToken(token: string | null): Promise<OfficerSession | null> {
+export async function verifyOfficerSessionToken(
+  token: string | null,
+  scope: SessionScope = "officer",
+): Promise<OfficerSession | null> {
   if (!token) return null;
   const dot = token.indexOf(".");
   if (dot <= 0) return null;
   const payloadB64 = token.slice(0, dot);
   const providedSig = token.slice(dot + 1);
   if (!payloadB64 || !providedSig) return null;
-  const secret = await resolveSessionSecret();
+  const secret = await resolveSessionSecret(scope);
   if (!secret) return null;
   const expectedSig = signPayload(payloadB64, secret);
   if (!safeSecretEqual(providedSig, expectedSig)) return null;
@@ -231,7 +243,7 @@ export async function lookupAdminSession(request: Request): Promise<AuthLookup> 
 
   // 3. Dedicated admin HttpOnly cookie (strictly requires role === "admin" and active account)
   const adminToken = parseCookieHeader(request.headers.get("cookie"), ADMIN_COOKIE_NAME);
-  const adminCookie = await verifyOfficerSessionToken(adminToken);
+  const adminCookie = await verifyOfficerSessionToken(adminToken, "admin");
   if (adminCookie && adminCookie.role === "admin") {
     const verified = await validateActiveCookieSession(adminCookie, true);
     if (verified) return { session: verified, viaCookie: true };
@@ -319,16 +331,22 @@ export async function requireAdmin(
     return { ok: true, session };
   }
 
-  // If authenticated as petugas only, explicitly return 403 Forbidden
-  const officerCookie = await verifyOfficerSessionToken(parseCookieHeader(request.headers.get("cookie"), OFFICER_COOKIE_NAME));
+  // If authenticated as an active petugas only, explicitly return 403 Forbidden
+  const officerCookie = await verifyOfficerSessionToken(
+    parseCookieHeader(request.headers.get("cookie"), OFFICER_COOKIE_NAME),
+    "officer",
+  );
   if (officerCookie && officerCookie.role === "petugas") {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        { error: `Izin admin diperlukan untuk ${purpose}.` },
-        { status: 403, headers: { "cache-control": "no-store, max-age=0" } },
-      ),
-    };
+    const activeOfficer = await validateActiveCookieSession(officerCookie, false);
+    if (activeOfficer) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          { error: `Izin admin diperlukan untuk ${purpose}.` },
+          { status: 403, headers: { "cache-control": "no-store, max-age=0" } },
+        ),
+      };
+    }
   }
 
   const hasAdminKey = Boolean(process.env.ADMIN_API_KEY?.trim());
@@ -454,15 +472,19 @@ export async function requireDemoOrOfficer(
   );
 }
 
-function setNamedCookie(response: NextResponse, cookieName: string, token: string, request: Request): void {
+function isRequestHttps(request?: Request): boolean {
+  if (!request) return true;
   const forwardedProto = (request.headers.get("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase();
-  const isHttps = forwardedProto === "https" || request.url.startsWith("https://");
+  return forwardedProto === "https" || request.url.startsWith("https://");
+}
+
+function setNamedCookie(response: NextResponse, cookieName: string, token: string, request: Request): void {
   response.cookies.set(cookieName, token, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
     maxAge: OFFICER_SESSION_TTL_SECONDS,
-    secure: process.env.NODE_ENV === "production" && isHttps,
+    secure: process.env.NODE_ENV === "production" && isRequestHttps(request),
   });
 }
 
@@ -474,22 +496,22 @@ export function applyAdminSessionCookie(response: NextResponse, token: string, r
   setNamedCookie(response, ADMIN_COOKIE_NAME, token, request);
 }
 
-export function clearSessionCookie(response: NextResponse): void {
+export function clearSessionCookie(response: NextResponse, request?: Request): void {
   response.cookies.set(OFFICER_COOKIE_NAME, "", {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
     maxAge: 0,
-    secure: process.env.NODE_ENV === "production",
+    secure: process.env.NODE_ENV === "production" && isRequestHttps(request),
   });
 }
 
-export function clearAdminSessionCookie(response: NextResponse): void {
+export function clearAdminSessionCookie(response: NextResponse, request?: Request): void {
   response.cookies.set(ADMIN_COOKIE_NAME, "", {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
     maxAge: 0,
-    secure: process.env.NODE_ENV === "production",
+    secure: process.env.NODE_ENV === "production" && isRequestHttps(request),
   });
 }

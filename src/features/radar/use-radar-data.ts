@@ -5,6 +5,7 @@ import type { Alert, DashboardSnapshot } from "@/types/deras";
 import { readApiError } from "./formatters";
 
 const POLL_INTERVAL = 4_000;
+const REALTIME_HEARTBEAT_INTERVAL = 60_000;
 
 function validSnapshot(value: unknown): value is DashboardSnapshot {
   if (!value || typeof value !== "object") return false;
@@ -61,14 +62,30 @@ export function useRadarData() {
         });
         if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
           incoming.slice(0, 2).forEach((alert) => {
-            try {
-              const notification = new Notification(alert.title, {
-                body: `${alert.zone_name ? `${alert.zone_name}: ` : ""}${alert.message}`,
-                tag: `deras-${alert.id}`,
-              });
-              window.setTimeout(() => notification.close(), 12_000);
-            } catch {
-              // Banner dalam aplikasi tetap tampil jika notifikasi sistem dibatasi peramban.
+            const title = alert.title;
+            const options: NotificationOptions = {
+              body: `${alert.zone_name ? `${alert.zone_name}: ` : ""}${alert.message}`,
+              tag: `deras-${alert.id}`,
+              data: { url: "/dashboard" },
+            };
+            if ("serviceWorker" in navigator) {
+              void navigator.serviceWorker.ready
+                .then((registration) => registration.showNotification(title, options))
+                .catch(() => {
+                  try {
+                    const notification = new Notification(title, options);
+                    window.setTimeout(() => notification.close(), 12_000);
+                  } catch {
+                    // Banner dalam aplikasi tetap tampil jika notifikasi sistem dibatasi peramban.
+                  }
+                });
+            } else {
+              try {
+                const notification = new Notification(title, options);
+                window.setTimeout(() => notification.close(), 12_000);
+              } catch {
+                // Banner dalam aplikasi tetap tampil jika notifikasi sistem dibatasi peramban.
+              }
             }
           });
         }
@@ -107,9 +124,6 @@ export function useRadarData() {
   useEffect(() => {
     mounted.current = true;
     const initialRequest = window.setTimeout(() => void refresh(true), 0);
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, POLL_INTERVAL);
     const onVisible = () => {
       if (document.visibilityState === "visible") void refresh();
     };
@@ -118,10 +132,17 @@ export function useRadarData() {
       mounted.current = false;
       requestSequence.current += 1;
       window.clearTimeout(initialRequest);
-      window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [refresh]);
+
+  useEffect(() => {
+    const intervalMs = realtime === "active" ? REALTIME_HEARTBEAT_INTERVAL : POLL_INTERVAL;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, intervalMs);
+    return () => window.clearInterval(interval);
+  }, [realtime, refresh]);
 
   useEffect(() => {
     if (!hasRealtimeEnvironment()) return;
