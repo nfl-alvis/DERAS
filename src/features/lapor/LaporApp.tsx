@@ -19,9 +19,9 @@ const OWN_REPORTS_KEY = "deras.own-report-ids.v1";
 const OWN_STATUSES_KEY = "deras.own-report-statuses.v1";
 
 const tabContent: Record<Tab, { eyebrow: string; title: string; description: string }> = {
-  beranda: { eyebrow: "PANTAU SEKITARMU", title: "Kenali risiko sebelum hujan.", description: "Informasi hiper-lokal untuk langkah yang lebih siap." },
-  lapor: { eyebrow: "BUAT LAPORAN", title: "Laporkan kondisi saluran.", description: "Ambil foto, cek lokasi, lalu tambahkan keterangan singkat." },
-  riwayat: { eyebrow: "STATUS LAPORAN", title: "Pantau tindak lanjut.", description: "Lihat hasil verifikasi dan penanganan dari perangkat ini." },
+  beranda: { eyebrow: "LAPOR WARGA", title: "Kenali risiko sebelum hujan.", description: "Pantau kondisi saluran terdekat dan kirim laporan langsung dari lapangan." },
+  lapor: { eyebrow: "FORMULIR LAPANGAN", title: "Laporkan kondisi saluran.", description: "Lampirkan foto yang jelas, tentukan titik lokasi, dan jelaskan kondisi yang terlihat." },
+  riwayat: { eyebrow: "CATATAN PERANGKAT", title: "Riwayat laporan.", description: "Pantau hasil verifikasi serta pembaruan tindak lanjut dari petugas." },
 };
 
 function DraftThumbnail({ blob, alt }: { blob: Blob; alt: string }) {

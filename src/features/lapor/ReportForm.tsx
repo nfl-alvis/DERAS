@@ -248,14 +248,9 @@ export function ReportForm({
 
   return (
     <form className="lapor-form lapor-view-enter" onSubmit={handleSubmit} noValidate aria-busy={busy}>
-      <div className="lapor-safety-note">
-        <Navigation size={20} aria-hidden="true" />
-        <p><strong>Utamakan keselamatan.</strong> Foto dari pinggir saluran, jangan berdiri di jalan atau masuk ke genangan.</p>
-      </div>
-
-      <div className="lapor-verification-promise">
-        <Sparkles size={19} aria-hidden="true" />
-        <p><strong>Verifikasi langsung setelah unggah.</strong> Jika AI visual tidak tersedia, mode fallback lokal menilai deskripsi dan ditandai dengan jelas.</p>
+      <div className="lapor-intake-bar">
+        <p><Navigation size={15} aria-hidden="true" /> <strong>Utamakan keselamatan:</strong> foto dari tepi saluran, jangan berdiri di badan jalan.</p>
+        <p><Sparkles size={15} aria-hidden="true" /> <span>Verifikasi AI otomatis setelah unggah (mode fallback lokal bila AI tidak tersedia).</span></p>
       </div>
 
       <div className="lapor-form-column-main">
@@ -274,9 +269,9 @@ export function ReportForm({
           }}
         >
           <div className="lapor-section-heading">
-            <span className="lapor-step">1</span>
-            <div><p className="lapor-eyebrow">Bukti visual</p><h2 id="foto-heading">Foto kondisi saat ini</h2></div>
-            {photo ? <span className="lapor-complete"><Check size={17} aria-label="Selesai" /></span> : null}
+            <span className="lapor-step">01</span>
+            <div><h2 id="foto-heading">Foto kondisi saat ini</h2></div>
+            {photo ? <span className="lapor-complete"><Check size={16} aria-label="Selesai" /></span> : null}
           </div>
 
           {preview && photo ? (
@@ -328,9 +323,9 @@ export function ReportForm({
 
         <section className="lapor-form-section" aria-labelledby="detail-heading">
           <div className="lapor-section-heading">
-            <span className="lapor-step">2</span>
-            <div><p className="lapor-eyebrow">Detail singkat</p><h2 id="detail-heading">Ceritakan temuanmu</h2></div>
-            {description.trim().length >= 10 ? <span className="lapor-complete"><Check size={17} aria-label="Selesai" /></span> : null}
+            <span className="lapor-step">02</span>
+            <div><h2 id="detail-heading">Ceritakan temuanmu</h2></div>
+            {description.trim().length >= 10 ? <span className="lapor-complete"><Check size={16} aria-label="Selesai" /></span> : null}
           </div>
           <label className="lapor-field-label" htmlFor="description">Deskripsi kejadian <span>Wajib</span></label>
           <textarea
@@ -371,9 +366,9 @@ export function ReportForm({
       <div className="lapor-form-column-side">
         <section className="lapor-form-section" aria-labelledby="lokasi-heading">
           <div className="lapor-section-heading">
-            <span className="lapor-step">3</span>
-            <div><p className="lapor-eyebrow">Titik kejadian</p><h2 id="lokasi-heading">Konfirmasi lokasi</h2></div>
-            {coordinates && !errors.location ? <span className="lapor-complete"><Check size={17} aria-label="Selesai" /></span> : null}
+            <span className="lapor-step">03</span>
+            <div><h2 id="lokasi-heading">Konfirmasi lokasi</h2></div>
+            {coordinates && !errors.location ? <span className="lapor-complete"><Check size={16} aria-label="Selesai" /></span> : null}
           </div>
 
           <div className={`lapor-location-status lapor-location-${locationStatus}`} aria-live="polite">
