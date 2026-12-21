@@ -1,28 +1,44 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Bell, Camera, FileClock, Home, LoaderCircle, PencilLine, Plus, Radar, Send, Trash2, Waves, WifiOff } from "lucide-react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import {
+  Camera,
+  FileClock,
+  LoaderCircle,
+  PencilLine,
+  Radar,
+  Send,
+  Trash2,
+  Waves,
+  WifiOff,
+} from "lucide-react";
 import type { DashboardSnapshot, Report } from "@/types/deras";
 import { fetchOwnReports, fetchSnapshot, submitReport } from "./api";
 import { formatCoordinate, formatDateTime, formatFileSize } from "./format";
 import { HistoryView } from "./HistoryView";
-import { HomeView } from "./HomeView";
+import { nearestZone, ZoneTelemetryStrip } from "./HomeView";
 import { listDrafts, removeDraft, type OfflineReportDraft } from "./offline-queue";
 import { ReportForm } from "./ReportForm";
 import { useGeolocation } from "./use-geolocation";
 import { usePwa } from "./use-pwa";
 
-type Tab = "beranda" | "lapor" | "riwayat";
+const LocationMap = dynamic(() => import("./LocationMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="lapor-map-loading-stage">
+      <LoaderCircle className="lapor-spin" size={22} />
+      <span>Menyiapkan kanvas peta...</span>
+    </div>
+  ),
+});
+
+type WorkspaceTab = "lapor" | "riwayat";
 
 const OWN_REPORTS_KEY = "deras.own-report-ids.v1";
 const OWN_STATUSES_KEY = "deras.own-report-statuses.v1";
-
-const tabContent: Record<Tab, { eyebrow: string; title: string; description: string }> = {
-  beranda: { eyebrow: "LAPOR WARGA", title: "Kenali risiko sebelum hujan.", description: "Pantau kondisi saluran terdekat dan kirim laporan langsung dari lapangan." },
-  lapor: { eyebrow: "FORMULIR LAPANGAN", title: "Laporkan kondisi saluran.", description: "Lampirkan foto yang jelas, tentukan titik lokasi, dan jelaskan kondisi yang terlihat." },
-  riwayat: { eyebrow: "CATATAN PERANGKAT", title: "Riwayat laporan.", description: "Pantau hasil verifikasi serta pembaruan tindak lanjut dari petugas." },
-};
 
 function DraftThumbnail({ blob, alt }: { blob: Blob; alt: string }) {
   const url = useMemo(() => URL.createObjectURL(blob), [blob]);
@@ -80,7 +96,7 @@ function getServerOnlineStatus() {
 }
 
 export function LaporApp() {
-  const [tab, setTab] = useState<Tab>("beranda");
+  const [tab, setTab] = useState<WorkspaceTab>("lapor");
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   const [snapshotLoading, setSnapshotLoading] = useState(true);
   const [snapshotError, setSnapshotError] = useState<string | null>(null);
@@ -213,14 +229,11 @@ export function LaporApp() {
     };
   }, [checkOwnStatusChanges, refreshDrafts, refreshSnapshot]);
 
-  const selectTab = (nextTab: Tab) => {
+  const selectTab = (nextTab: WorkspaceTab) => {
     setTab(nextTab);
-    if (nextTab === "lapor") {
-      if (geolocation.status === "idle" || geolocation.status === "error") geolocation.requestLocation();
-    } else if (nextTab === "riwayat") {
+    if (nextTab === "riwayat") {
       void refreshHistory();
     }
-    window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   };
 
   const saveReportId = (id: string) => {
@@ -229,7 +242,7 @@ export function LaporApp() {
       try {
         localStorage.setItem(OWN_REPORTS_KEY, JSON.stringify(next));
       } catch {
-        // Hasil pengiriman tetap tampil; penyimpanan dapat dibatasi mode privat.
+        // Penyimpanan dapat dibatasi mode privat.
       }
       return next;
     });
@@ -258,7 +271,7 @@ export function LaporApp() {
     } catch (error) {
       setDraftFeedback({
         kind: "error",
-        text: error instanceof Error ? error.message : "Draf belum berhasil dikirim. Pastikan internet aktif.",
+        text: error instanceof Error ? error.message : "Draf belum berhasil dikirim.",
       });
     } finally {
       setDraftBusyId(null);
@@ -277,11 +290,6 @@ export function LaporApp() {
     }
   };
 
-  const openNotifications = () => {
-    setTab("beranda");
-    window.setTimeout(() => document.getElementById("notification-heading")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }), 50);
-  };
-
   const loadDraftIntoForm = (draft: OfflineReportDraft) => {
     geolocation.setManualLocation(draft.lat, draft.lng);
     setEditingDraft(draft);
@@ -295,117 +303,167 @@ export function LaporApp() {
     geolocation.requestLocation();
   };
 
-  const currentContent = tabContent[tab];
+  const activeZone = useMemo(() => {
+    if (!snapshot) return null;
+    return nearestZone(snapshot.zones, geolocation.coordinates ?? { lat: -7.9839, lng: 112.6214 });
+  }, [geolocation.coordinates, snapshot]);
+
   return (
-    <div className="lapor-shell">
-      <header className={`lapor-header lapor-header-${tab}`}>
-        <div className="lapor-topbar">
-          <div className="lapor-brand-cluster">
-            <Link className="lapor-brand" href="/" aria-label="DERAS, kembali ke beranda utama">
-              <span className="lapor-brand-mark"><Waves size={25} strokeWidth={2.4} /></span>
-              <span><strong>DERAS</strong><small>LAPOR</small></span>
+    <MotionConfig reducedMotion="user">
+      <div className="lapor-spatial-shell">
+        {/* Top Floating HUD Navigation */}
+        <header className="lapor-hud-bar">
+          <div className="lapor-hud-left">
+            <Link className="lapor-brand" href="/" aria-label="DERAS, kembali ke beranda">
+              <span className="lapor-brand-mark"><Waves size={18} strokeWidth={2.2} /></span>
+              <span><strong>DERAS</strong><small>Lapor</small></span>
             </Link>
-            <nav className="lapor-desktop-tabs" aria-label="Tab DERAS Lapor">
-              <button type="button" className={tab === "beranda" ? "lapor-desktop-tab-active" : ""} onClick={() => selectTab("beranda")} aria-current={tab === "beranda" ? "page" : undefined}>
-                <Home size={16} aria-hidden="true" /><span>Ringkasan</span>
+
+            <nav className="lapor-mode-switch" aria-label="Mode panel lapor">
+              <button
+                type="button"
+                className={tab === "lapor" ? "lapor-mode-active" : ""}
+                onClick={() => selectTab("lapor")}
+                aria-current={tab === "lapor" ? "page" : undefined}
+              >
+                <Camera size={14} aria-hidden="true" />
+                <span>Lapor</span>
               </button>
-              <button type="button" className={tab === "lapor" ? "lapor-desktop-tab-active" : ""} onClick={() => selectTab("lapor")} aria-current={tab === "lapor" ? "page" : undefined}>
-                <Camera size={16} aria-hidden="true" /><span>Buat Laporan</span>
-              </button>
-              <button type="button" className={tab === "riwayat" ? "lapor-desktop-tab-active" : ""} onClick={() => selectTab("riwayat")} aria-current={tab === "riwayat" ? "page" : undefined}>
-                <FileClock size={16} aria-hidden="true" /><span>Riwayat{historyReports.length > 0 ? ` (${historyReports.length})` : ""}</span>
+              <button
+                type="button"
+                className={tab === "riwayat" ? "lapor-mode-active" : ""}
+                onClick={() => selectTab("riwayat")}
+                aria-current={tab === "riwayat" ? "page" : undefined}
+              >
+                <FileClock size={14} aria-hidden="true" />
+                <span>Riwayat{ownIds.length > 0 ? ` (${ownIds.length})` : ""}</span>
               </button>
             </nav>
           </div>
-          <div className="lapor-header-actions">
-            <Link className="lapor-home-link" href="/">Beranda</Link>
-            <Link className="lapor-radar-link" href="/dashboard" aria-label="Buka peta Radar DERAS"><Radar size={20} /><span>Radar</span></Link>
-            <button className="lapor-bell-button" type="button" onClick={openNotifications} aria-label="Pengaturan notifikasi"><Bell size={20} /></button>
+
+          <div className="lapor-hud-right">
+            <Link className="lapor-hud-link" href="/">Beranda</Link>
+            <Link className="lapor-hud-link" href="/dashboard">
+              <Radar size={15} aria-hidden="true" />
+              <span>Radar</span>
+            </Link>
           </div>
-        </div>
-        <div className="lapor-header-copy">
-          <p>{currentContent.eyebrow}</p>
-          <h1>{currentContent.title}</h1>
-          <span>{currentContent.description}</span>
-        </div>
-      </header>
+        </header>
 
-      {!online ? <div className="lapor-offline-banner" role="status"><WifiOff size={18} /><span><strong>Kamu offline.</strong> Data tidak diperbarui. Simpan laporan sebagai draf lokal untuk dikirim ulang saat koneksi kembali.</span></div> : null}
+        {/* Full-bleed Spatial Map Canvas */}
+        <main className="lapor-spatial-stage" id="konten-lapor">
+          <div className="lapor-map-viewport">
+            <LocationMap
+              coordinates={geolocation.coordinates}
+              zones={snapshot?.zones ?? []}
+              nearestZoneId={activeZone?.id ?? null}
+              locating={geolocation.status === "locating"}
+              onLocate={geolocation.requestLocation}
+              onChange={geolocation.setManualLocation}
+            />
+          </div>
 
-      <main className={`lapor-content lapor-content-${tab}`} id="konten-lapor">
-        <section id="view-beranda" aria-label="Beranda" hidden={tab !== "beranda"}>
-          {tab === "beranda" ? (
-            <HomeView snapshot={snapshot} loading={snapshotLoading} error={snapshotError} onRefresh={() => void refreshSnapshot()} geolocation={geolocation} pwa={pwa} onReport={() => selectTab("lapor")} />
-          ) : null}
-        </section>
-        <section id="view-lapor" aria-label="Buat laporan" hidden={tab !== "lapor"}>
-          {drafts.length > 0 ? (
-            <div className="lapor-drafts-panel" aria-live="polite">
-              <div className="lapor-drafts-header">
-                <strong>Draf offline tersimpan ({drafts.length})</strong>
-                <span>Draf lokal di perangkat ini. Kirim ulang atau muat ke formulir saat koneksi kembali aktif.</span>
+          {/* Floating Translucent Obsidian Dispatch Panel */}
+          <aside className="lapor-dispatch-sheet" aria-label="Panel laporan dan pemantauan wilayah">
+            {!online ? (
+              <div className="lapor-offline-banner" role="status">
+                <WifiOff size={16} />
+                <span><strong>Offline.</strong> Simpan laporan sebagai draf lokal di perangkat.</span>
               </div>
-              {draftFeedback ? (
-                <p className={draftFeedback.kind === "ok" ? "lapor-draft-feedback" : "lapor-draft-feedback-error"} role="status">
-                  {draftFeedback.text}
-                </p>
-              ) : null}
-              <ul className="lapor-draft-list">
-                {drafts.map((draft) => (
-                  <li key={draft.id} className="lapor-draft-item">
-                    <DraftThumbnail blob={draft.blob} alt="Thumbnail draf laporan" />
-                    <div>
-                      <p>{draft.description}</p>
-                      <small>
-                        {formatDateTime(draft.createdAt)} · {formatCoordinate(draft.lat)}, {formatCoordinate(draft.lng)} · {formatFileSize(draft.blob.size)}
-                      </small>
-                    </div>
-                    <div className="lapor-draft-actions">
-                      <button type="button" onClick={() => loadDraftIntoForm(draft)} disabled={draftBusyId !== null} aria-label="Muat draf ke formulir">
-                        <PencilLine size={15} aria-hidden="true" />
-                      </button>
-                      <button type="button" onClick={() => void retryDraft(draft)} disabled={!online || draftBusyId !== null}>
-                        {draftBusyId === draft.id ? <LoaderCircle className="lapor-spin" size={15} aria-hidden="true" /> : <Send size={15} aria-hidden="true" />}
-                        <span>Kirim</span>
-                      </button>
-                      <button type="button" className="lapor-draft-delete" onClick={() => void deleteDraft(draft.id)} disabled={draftBusyId !== null} aria-label="Hapus draf">
-                        <Trash2 size={15} aria-hidden="true" />
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          <ReportForm
-            key={editingDraft ? `draft-${editingDraft.id}-${formSessionKey}` : `new-${formSessionKey}`}
-            geolocation={geolocation}
-            online={online}
-            initialDraft={editingDraft}
-            onSaved={saveReportId}
-            onDraftSaved={() => void refreshDrafts()}
-            onResetForm={resetFormSession}
-            onHistory={() => selectTab("riwayat")}
-          />
-        </section>
-        <section id="view-riwayat" aria-label="Riwayat laporan" hidden={tab !== "riwayat"}>
-          {tab === "riwayat" ? (
-            <HistoryView reports={historyReports} storedCount={ownIds.length} loading={historyLoading} error={historyError} online={online} onRefresh={() => void refreshHistory()} onReport={() => selectTab("lapor")} />
-          ) : null}
-        </section>
-      </main>
+            ) : null}
 
-      <nav className="lapor-bottom-nav" aria-label="Navigasi utama DERAS Lapor">
-        <button type="button" className={tab === "beranda" ? "lapor-nav-active" : ""} onClick={() => selectTab("beranda")} aria-current={tab === "beranda" ? "page" : undefined} aria-controls="view-beranda">
-          <Home size={22} strokeWidth={tab === "beranda" ? 2.5 : 2} /><span>Beranda</span>
-        </button>
-        <button type="button" className={tab === "lapor" ? "lapor-nav-active lapor-nav-report" : "lapor-nav-report"} onClick={() => selectTab("lapor")} aria-current={tab === "lapor" ? "page" : undefined} aria-controls="view-lapor">
-          <span className="lapor-nav-camera">{tab === "lapor" ? <Camera size={23} /> : <Plus size={25} />}</span><span>Lapor</span>
-        </button>
-        <button type="button" className={tab === "riwayat" ? "lapor-nav-active" : ""} onClick={() => selectTab("riwayat")} aria-current={tab === "riwayat" ? "page" : undefined} aria-controls="view-riwayat">
-          <span className="lapor-history-icon"><FileClock size={22} strokeWidth={tab === "riwayat" ? 2.5 : 2} />{historyReports.length > 0 ? <i aria-label={`${historyReports.length} laporan`}>{Math.min(historyReports.length, 9)}</i> : null}</span><span>Riwayat</span>
-        </button>
-      </nav>
-    </div>
+            <div className="lapor-sheet-scroll">
+              <ZoneTelemetryStrip
+                snapshot={snapshot}
+                loading={snapshotLoading}
+                error={snapshotError}
+                coordinates={geolocation.coordinates}
+                pwa={pwa}
+                onRefresh={() => void refreshSnapshot()}
+              />
+
+              <AnimatePresence mode="wait" initial={false}>
+                {tab === "lapor" ? (
+                  <motion.div
+                    key="panel-lapor"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    {drafts.length > 0 ? (
+                      <div className="lapor-drafts-panel" aria-live="polite">
+                        <div className="lapor-drafts-header">
+                          <strong>Draf offline ({drafts.length})</strong>
+                          {draftFeedback ? (
+                            <span className={draftFeedback.kind === "ok" ? "lapor-draft-ok" : "lapor-draft-err"}>
+                              {draftFeedback.text}
+                            </span>
+                          ) : null}
+                        </div>
+                        <ul className="lapor-draft-list">
+                          {drafts.map((draft) => (
+                            <li key={draft.id} className="lapor-draft-item">
+                              <DraftThumbnail blob={draft.blob} alt="Thumbnail draf laporan" />
+                              <div>
+                                <p>{draft.description}</p>
+                                <small className="tabular-nums">
+                                  {formatDateTime(draft.createdAt)} · {formatCoordinate(draft.lat)}, {formatCoordinate(draft.lng)} · {formatFileSize(draft.blob.size)}
+                                </small>
+                              </div>
+                              <div className="lapor-draft-actions">
+                                <button type="button" onClick={() => loadDraftIntoForm(draft)} disabled={draftBusyId !== null} aria-label="Muat draf ke formulir">
+                                  <PencilLine size={14} aria-hidden="true" />
+                                </button>
+                                <button type="button" onClick={() => void retryDraft(draft)} disabled={!online || draftBusyId !== null}>
+                                  {draftBusyId === draft.id ? <LoaderCircle className="lapor-spin" size={14} aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}
+                                  <span>Kirim</span>
+                                </button>
+                                <button type="button" className="lapor-draft-delete" onClick={() => void deleteDraft(draft.id)} disabled={draftBusyId !== null} aria-label="Hapus draf">
+                                  <Trash2 size={14} aria-hidden="true" />
+                                </button>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+
+                    <ReportForm
+                      key={editingDraft ? `draft-${editingDraft.id}-${formSessionKey}` : `new-${formSessionKey}`}
+                      geolocation={geolocation}
+                      online={online}
+                      initialDraft={editingDraft}
+                      onSaved={saveReportId}
+                      onDraftSaved={() => void refreshDrafts()}
+                      onResetForm={resetFormSession}
+                      onHistory={() => selectTab("riwayat")}
+                    />
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="panel-riwayat"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <HistoryView
+                      reports={historyReports}
+                      storedCount={ownIds.length}
+                      loading={historyLoading}
+                      error={historyError}
+                      online={online}
+                      onRefresh={() => void refreshHistory()}
+                      onReport={() => selectTab("lapor")}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </aside>
+        </main>
+      </div>
+    </MotionConfig>
   );
 }

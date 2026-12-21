@@ -47,10 +47,7 @@ test("mobile Lapor submits camera/GPS report and shows verification history", as
 
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/lapor");
-  await expect(page.getByRole("heading", { name: "Kenali risiko sebelum hujan." })).toBeVisible();
-  await expect(page.getByText("Data demo lokal", { exact: false }).first()).toBeVisible();
-  await page.getByRole("button", { name: /Lapor saluran atau genangan/ }).click();
-
+  await expect(page.getByRole("heading", { name: "Foto kondisi saat ini" })).toBeVisible();
   await expect(page.getByText("Titik GPS ditemukan")).toBeVisible();
   await page.getByLabel("Pilih foto dari galeri").setInputFiles("public/seed/reports/drainase-tersumbat.jpg");
   await expect(page.getByRole("img", { name: "Pratinjau foto laporan yang akan dikirim" })).toBeVisible();
@@ -85,27 +82,22 @@ test("invalid GPS falls back to a safe manual pin without crashing Leaflet", asy
 
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/lapor");
-  await page.getByRole("button", { name: /Lapor saluran atau genangan/ }).click();
   await expect(page.getByText("Koordinat GPS tidak valid. Ketuk peta untuk memilih titik laporan secara manual.")).toBeVisible();
   await page.locator(".leaflet-container").click({ position: { x: 160, y: 100 } });
   await expect(page.getByText("Titik dipilih manual")).toBeVisible();
   expect(scriptErrors).toEqual([]);
 });
 
-test("desktop Lapor renders responsive two-column layout and /app redirects to /lapor", async ({ page }) => {
-  test.skip(test.info().project.name !== "desktop", "Desktop responsive Lapor review");
+test("desktop Lapor renders spatial map workspace, hides mobile install card, and redirects /app", async ({ page }) => {
+  test.skip(test.info().project.name !== "desktop", "Desktop spatial Lapor review");
   const scriptErrors: string[] = [];
   page.on("pageerror", (error) => scriptErrors.push(error.message));
 
   await page.goto("/app");
   await expect(page).toHaveURL(/\/lapor$/);
-  await expect(page.getByRole("heading", { name: "Kenali risiko sebelum hujan." })).toBeVisible();
-  await expect(page.locator(".lapor-desktop-tabs")).toBeVisible();
-  await expect(page.locator(".lapor-bottom-nav")).toBeHidden();
-  await page.screenshot({ path: "validation-screenshots/deras-lapor-desktop-home.png", fullPage: true });
-
-  await page.locator(".lapor-desktop-tabs").getByRole("button", { name: "Buat Laporan" }).click();
-  await expect(page.getByRole("heading", { name: "Foto kondisi saat ini" })).toBeVisible();
-  await page.screenshot({ path: "validation-screenshots/deras-lapor-desktop-form.png", fullPage: true });
+  await expect(page.locator(".lapor-dispatch-sheet")).toBeVisible();
+  await expect(page.locator(".leaflet-container")).toBeVisible();
+  await expect(page.locator(".lapor-install-card, .lapor-install-guide")).toHaveCount(0);
+  await page.screenshot({ path: "validation-screenshots/deras-lapor-desktop.png", fullPage: false });
   expect(scriptErrors).toEqual([]);
 });
