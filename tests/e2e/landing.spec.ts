@@ -15,7 +15,13 @@ test.afterEach(async ({ page }) => {
 test("landing cinematic renders locally with usable navigation and scroll camera", async ({ page }) => {
   test.skip(test.info().project.name !== "desktop", "Desktop cinematic visual review");
   const errors: string[] = [];
+  const consoleErrors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (msg) => {
+    if (msg.type() === "error" && /webgl|shader|glsl|three/i.test(msg.text())) {
+      consoleErrors.push(msg.text());
+    }
+  });
 
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
@@ -41,6 +47,7 @@ test("landing cinematic renders locally with usable navigation and scroll camera
   await page.waitForTimeout(1200);
   await page.screenshot({ path: "validation-screenshots/landing-siaga.png", fullPage: false });
   expect(errors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
 });
 
 test("mobile landing preserves readable copy and 3D navigation", async ({ page }) => {

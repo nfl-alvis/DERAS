@@ -49,9 +49,12 @@ export async function compressReportImage(file: File): Promise<CompressedImageRe
     if (!ctx) {
       return { file, originalBytes: file.size, compressedBytes: file.size, wasCompressed: false };
     }
-    ctx.drawImage(img, 0, 0, width, height);
-
     const targetMime = file.type === "image/webp" ? "image/webp" : "image/jpeg";
+    if (targetMime === "image/jpeg" && file.type === "image/png") {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.drawImage(img, 0, 0, width, height);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, targetMime, EXPORT_QUALITY));
     if (!blob || blob.size === 0 || blob.size >= file.size) {
       return { file, originalBytes: file.size, compressedBytes: file.size, wasCompressed: false };

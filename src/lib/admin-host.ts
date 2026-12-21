@@ -27,7 +27,7 @@ export function resolveAdminSubdomainOrigin(rawHost: string | null | undefined, 
   const configured = (process.env.ADMIN_SUBDOMAIN_HOSTS || "")
     .split(",")
     .map((entry) => entry.trim().toLowerCase())
-    .filter((entry) => Boolean(entry) && entry.includes(".") && /^[a-z0-9.:-]+$/i.test(entry));
+    .filter((entry) => Boolean(entry) && (entry.includes(".") || entry.startsWith("[")) && /^[a-z0-9.:\[\]-]+$/i.test(entry));
   if (configured.length > 0) {
     return `${safeProtocol}//${configured[0]}`;
   }

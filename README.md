@@ -38,7 +38,7 @@ Tanpa kredensial, server memakai repository JSON lokal di `.data/` dengan enam z
   - `PATCH/DELETE /api/reports/[id]`: ubah status (`aktif` / `ditangani` / `selesai`), unggah foto bukti sesudah ditangani (`multipart/form-data` opsional `resolution_image`), moderasi (`approve` / `reject`), catatan dan jejak audit `status_history`, atau hapus laporan.
   - `GET/POST /api/zones`, `PATCH/DELETE /api/zones/[id]`, & `GET /api/zones/[id]/history?range=24h|7d`: CRUD zona pemantauan dengan `radius_meters` dinamis dan grafik tren risiko/hujan 24 jam serta 7 hari.
   - `GET /api/weather/bmkg` & `POST /api/weather/refresh`: prakiraan BMKG dengan `BMKG_CACHE_MINUTES`, rate limit, dan proteksi petugas pada refresh.
-  - `GET /api/cron/weather`: sinkronisasi terjadwal cuaca BMKG seluruh zona (wajib `Authorization: Bearer <CRON_SECRET>`, atau `x-admin-key` / `x-officer-key`; *fail-closed* `503`/`401` di produksi). `vercel.json` mem-pin region `sin1` dan jadwal harian `0 0 * * *` agar kompatibel dengan Vercel Hobby; untuk refresh tiap 15 sampai 30 menit gunakan Vercel Pro atau penjadwal eksternal seperti `cron-job.org`.
+  - `GET /api/cron/weather`: sinkronisasi terjadwal cuaca BMKG seluruh zona (wajib `Authorization: Bearer <CRON_SECRET>` atau `x-admin-key`; *fail-closed* `503`/`401` di produksi). `vercel.json` mem-pin region `sin1` dan jadwal harian `0 0 * * *` agar kompatibel dengan Vercel Hobby; untuk refresh tiap 15 sampai 30 menit gunakan Vercel Pro atau penjadwal eksternal seperti `cron-job.org`.
   - `POST /api/alerts/[id]/deliveries/telegram`: retry Telegram idempoten dengan pemulihan lock `pending` basi (>2 menit), rate limit, dan proteksi petugas.
 - **Ekspor & Skala**: paginasi bertahap di feed laporan dan riwayat alert, plus ekspor CSV (aman dari formula injection) dan GeoJSON.
 - **Versi Aplikasi (PWA & Android Capacitor)**: manifest `start_url: "/lapor"`, `scope: "/"`, dua shortcut (`Lapor Drainase` dan `Buka Radar`), service worker `/sw.js` yang mengecualikan `/api/*` dan `/admin*`, serta pembungkus Android Capacitor yang membuka URL `/lapor` yang sama. Lihat [docs/mobile-apk.md](docs/mobile-apk.md).
@@ -56,7 +56,9 @@ Jalankan secara berurutan di Supabase CLI/SQL Editor:
 5. [202612210004_wire_operational_settings.sql](supabase/migrations/202612210004_wire_operational_settings.sql)
 6. [202612210005_resolution_proof_and_trends.sql](supabase/migrations/202612210005_resolution_proof_and_trends.sql)
 7. [202612210006_security_and_triggers_hardening.sql](supabase/migrations/202612210006_security_and_triggers_hardening.sql)
-8. Opsional demo: [seed.sql](supabase/seed.sql)
+8. [202612220001_fix_history_logging_and_sim_order.sql](supabase/migrations/202612220001_fix_history_logging_and_sim_order.sql)
+9. [202612220002_hardening_seq_grants_realtime.sql](supabase/migrations/202612220002_hardening_seq_grants_realtime.sql)
+10. Opsional demo: [seed.sql](supabase/seed.sql)
 
 ## Variabel Lingkungan Penting
 
@@ -95,4 +97,4 @@ $env:PLAYWRIGHT_PORT="3022"; $env:DERAS_TEST_DATA_DIR=".data-e2e-mobile"; npx pl
 
 ## Lisensi
 
-Kode sumber proyek ini dilisensikan di bawah [MIT License](LICENSE) (Copyright (c) 2026 nfl-alvis). Aset pihak ketiga tetap mengikuti lisensi aslinya masing-masing sebagaimana tercantum di [public/geo/ATTRIBUTION.md](public/geo/ATTRIBUTION.md) dan [public/seed/reports/ATTRIBUTION.md](public/seed/reports/ATTRIBUTION.md).
+Kode sumber proyek ini dilisensikan di bawah [MIT License](LICENSE) (Copyright (c) 2026 nfl-alvis). Aset pihak ketiga tetap mengikuti lisensi aslinya masing-masing sebagaimana tercantum di [public/geo/ATTRIBUTION.md](public/geo/ATTRIBUTION.md), [public/seed/reports/ATTRIBUTION.md](public/seed/reports/ATTRIBUTION.md), [public/textures/ATTRIBUTION.md](public/textures/ATTRIBUTION.md), dan [public/hdri/ATTRIBUTION.md](public/hdri/ATTRIBUTION.md).

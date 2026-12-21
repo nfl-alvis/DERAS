@@ -1,14 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { showBrowserNotification } from "@/lib/browser-notifications";
 import type { Alert } from "@/types/deras";
 
 type InstallPrompt = Event & {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 };
-
-const SEEN_ALERTS_KEY = "deras.seen-alerts.v1";
 
 export function usePwa(alerts: Alert[] | null) {
   const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null);
@@ -53,51 +52,25 @@ export function usePwa(alerts: Alert[] | null) {
   useEffect(() => {
     if (alerts === null) return;
     if (!initializedAlerts.current) {
-      const ids = new Set(alerts.map((alert) => alert.id));
-      knownAlertIds.current = ids;
+      knownAlertIds.current = new Set(alerts.map((alert) => alert.id));
       initializedAlerts.current = true;
-      try {
-        localStorage.setItem(SEEN_ALERTS_KEY, JSON.stringify([...ids].slice(-100)));
-      } catch {
-        // Penyimpanan privat dapat dinonaktifkan; polling tetap berjalan tanpa persistensi.
-      }
       return;
     }
 
     const freshAlerts = alerts.filter((alert) => !knownAlertIds.current.has(alert.id));
     alerts.forEach((alert) => knownAlertIds.current.add(alert.id));
-    if (freshAlerts.length === 0) return;
-
-    try {
-      localStorage.setItem(
-        SEEN_ALERTS_KEY,
-        JSON.stringify([...knownAlertIds.current].slice(-100)),
-      );
-    } catch {
-      // Tidak ada tindakan tambahan yang dibutuhkan.
-    }
-    if (notificationPermission !== "granted") return;
+    if (freshAlerts.length === 0 || notificationPermission !== "granted") return;
 
     void Promise.all(
       freshAlerts.map(async (alert) => {
         const simulationPrefix = alert.triggered_by === "simulasi" ? "[SIMULASI] " : "";
-        const options: NotificationOptions = {
+        await showBrowserNotification(`${simulationPrefix}${alert.title}`, {
           body: `${simulationPrefix}${alert.message}`,
           icon: "/icons/icon-192.png",
           badge: "/icons/badge-96.png",
           tag: `deras-${alert.id}`,
           data: { url: "/lapor", alertId: alert.id, simulation: alert.triggered_by === "simulasi" },
-        };
-        try {
-          if ("serviceWorker" in navigator) {
-            const registration = await navigator.serviceWorker.ready;
-            await registration.showNotification(`${simulationPrefix}${alert.title}`, options);
-          } else {
-            new Notification(`${simulationPrefix}${alert.title}`, options);
-          }
-        } catch {
-          // Alert baru tetap terlihat di Beranda apabila notifikasi sistem tidak tersedia.
-        }
+        });
       }),
     );
   }, [alerts, notificationPermission]);

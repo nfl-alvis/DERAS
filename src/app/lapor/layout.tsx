@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "Laporkan saluran tersumbat dan genangan dari laptop atau ponsel dengan foto, titik peta/GPS, serta verifikasi AI.",
   applicationName: "DERAS",
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, statusBarStyle: "default", title: "DERAS" },
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "DERAS" },
   formatDetection: { telephone: false },
   icons: {
     icon: [

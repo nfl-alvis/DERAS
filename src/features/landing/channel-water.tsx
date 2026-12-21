@@ -147,7 +147,7 @@ export function ChannelWater({ lighting }: { lighting: WibLightingPreset }) {
       reflectivity: period === "malam" ? 0.16 : 0.92,
       envMapIntensity: waterEnvIntensity,
       transparent: true,
-      opacity: period === "malam" ? 0.97 : 0.88,
+      opacity: 1,
       depthWrite: false,
     });
     result.onBeforeCompile = (shaderParameters) => {
@@ -210,9 +210,12 @@ export function ChannelWater({ lighting }: { lighting: WibLightingPreset }) {
           normal = normalize(mat3(viewMatrix) * waterWorldNormal);
           normal *= faceDirection;
         `)
-        .replace("clearcoatNormal = nonPerturbedNormal;", "clearcoatNormal = normal;");
+        .replace(
+          "#include <clearcoat_normal_fragment_begin>",
+          "#include <clearcoat_normal_fragment_begin>\n#ifdef USE_CLEARCOAT\nclearcoatNormal = normal;\n#endif",
+        );
     };
-    result.customProgramCacheKey = () => `deras-channel-water-hd-v8-${period}`;
+    result.customProgramCacheKey = () => `deras-channel-water-hd-v9-${period}`;
     return result;
   }, [period, waterCausticScale, waterDepthScale, waterEnvIntensity, waterFoamScale]);
 
@@ -233,6 +236,7 @@ export function ChannelWater({ lighting }: { lighting: WibLightingPreset }) {
         rotation={[-Math.PI / 2, 0, 0]}
         material={material}
         receiveShadow
+        renderOrder={1}
       >
         <planeGeometry args={[DRAINAGE.waterXHalf * 2, length, 48, 144]} />
       </mesh>
@@ -243,6 +247,7 @@ export function ChannelWater({ lighting }: { lighting: WibLightingPreset }) {
         rotation={[-Math.PI / 2, 0, 0]}
         material={material}
         receiveShadow
+        renderOrder={1}
       >
         <planeGeometry args={[10.2, 32, 32, 84]} />
       </mesh>
@@ -253,6 +258,7 @@ export function ChannelWater({ lighting }: { lighting: WibLightingPreset }) {
         rotation={[-Math.PI / 2, 0, 0]}
         material={material}
         receiveShadow
+        renderOrder={1}
       >
         <planeGeometry args={[8.2, 9.8, 32, 48]} />
       </mesh>

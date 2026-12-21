@@ -3,7 +3,7 @@ import type { Report, ZoneSnapshot } from "@/types/deras";
 /** Neutralizes spreadsheet formula injection (CWE-1236) before RFC 4180 quoting. */
 function escapeCsvCell(value: string | number | null | undefined): string {
   const raw = value === null || value === undefined ? "" : String(value);
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const safe = /^[=+\-@\t\r\n]/.test(raw) ? `'${raw}` : raw;
   return `"${safe.replaceAll('"', '""')}"`;
 }
 

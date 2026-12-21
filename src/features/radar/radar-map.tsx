@@ -164,7 +164,7 @@ export default function RadarMap({ zones, reports, selectedZoneId, highlightedAd
     if (!report.ai_verified || report.verification_status !== "verified" || report.status === "ditolak") {
       return false;
     }
-    if (zones.length === 0) return false;
+    if (zones.length === 0) return !isFiltered && !report.zone_id;
     if (report.zone_id) return zones.some((z) => z.id === report.zone_id);
     return !isFiltered;
   });
@@ -251,7 +251,7 @@ export default function RadarMap({ zones, reports, selectedZoneId, highlightedAd
       <div className={styles.mapControlBar}>
         <div className={styles.mapLegend} aria-label="Legenda risiko">
           {(["aman", "waspada", "siaga"] as const).map((status) => <span key={status}><i style={{ backgroundColor: RISK_COLORS[status] }} />{status === "siaga" ? "Siaga banjir" : status}</span>)}
-          <span><i style={{ backgroundColor: "#1a252b", border: "1px solid rgba(148,179,191,0.55)" }} />Belum dipantau</span>
+          <span><i style={{ backgroundColor: basemap === "street" ? "rgba(51,65,85,0.22)" : "#1a252b", border: basemap === "street" ? "1px solid rgba(15,23,42,0.55)" : "1px solid rgba(148,179,191,0.55)" }} />Belum dipantau</span>
         </div>
         <span className={styles.mapHint}>Klik kelurahan atau titik laporan untuk detail</span>
       </div>

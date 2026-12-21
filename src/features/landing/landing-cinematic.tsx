@@ -60,7 +60,7 @@ export function LandingCinematic({
     const nav = navigator as Navigator & { connection?: NetworkInfo };
     const connection = nav.connection;
     const syncConnection = () => {
-      setLowBandwidth(Boolean(connection?.saveData || connection?.effectiveType === "slow-2g"));
+      setLowBandwidth(Boolean(connection?.saveData || connection?.effectiveType === "slow-2g" || connection?.effectiveType === "2g"));
     };
     syncConnection();
     connection?.addEventListener?.("change", syncConnection);

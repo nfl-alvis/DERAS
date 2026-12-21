@@ -59,7 +59,6 @@ export async function POST(request: Request): Promise<Response> {
       if (!isAdmin) return json({ error: "Akun ini tidak memiliki hak akses admin." }, 403);
       const displayName =
         (typeof data.user.user_metadata?.name === "string" && data.user.user_metadata.name.trim()) ||
-        data.user.email ||
         "Admin";
       const created = await createOfficerSessionToken({
         sub: data.user.id,

@@ -1,7 +1,9 @@
-const SHELL_CACHE = "deras-lapor-shell-v5";
-const PAGES_CACHE = "deras-lapor-pages-v5";
-const RUNTIME_CACHE = "deras-lapor-runtime-v5";
-const MAX_RUNTIME_ENTRIES = 60;
+const SHELL_CACHE = "deras-lapor-shell-v6";
+const PAGES_CACHE = "deras-lapor-pages-v6";
+const STATIC_CACHE = "deras-lapor-static-v6";
+const IMAGE_CACHE = "deras-lapor-images-v6";
+const MAX_STATIC_ENTRIES = 80;
+const MAX_IMAGE_ENTRIES = 40;
 const OFFLINE_URL = "/lapor/offline";
 const INSTALL_ASSETS = [
   OFFLINE_URL,
@@ -13,25 +15,26 @@ const INSTALL_ASSETS = [
 ];
 
 function isCacheableResponse(response) {
-  if (!response || !response.ok) return false;
+  if (!response || !response.ok || response.redirected) return false;
+  if (response.type !== "basic") return false;
   if (response.headers.has("set-cookie")) return false;
   const cacheControl = (response.headers.get("cache-control") || "").toLowerCase();
   if (cacheControl.includes("no-store") || cacheControl.includes("private")) return false;
   return true;
 }
 
-async function trimRuntimeCache(cache) {
+async function trimCache(cache, maxEntries) {
   const keys = await cache.keys();
-  if (keys.length <= MAX_RUNTIME_ENTRIES) return;
-  const overflow = keys.length - MAX_RUNTIME_ENTRIES;
+  if (keys.length <= maxEntries) return;
+  const overflow = keys.length - maxEntries;
   await Promise.all(keys.slice(0, overflow).map((key) => cache.delete(key)));
 }
 
-async function putRuntime(request, response) {
+async function putInCache(cacheName, request, response, maxEntries) {
   if (!isCacheableResponse(response)) return;
-  const cache = await caches.open(RUNTIME_CACHE);
+  const cache = await caches.open(cacheName);
   await cache.put(request, response.clone());
-  await trimRuntimeCache(cache);
+  await trimCache(cache, maxEntries);
 }
 
 self.addEventListener("install", (event) => {
@@ -52,10 +55,11 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
+  const keep = [SHELL_CACHE, PAGES_CACHE, STATIC_CACHE, IMAGE_CACHE];
   event.waitUntil(
     Promise.all([
       caches.keys().then((keys) =>
-        Promise.all(keys.filter((key) => ![SHELL_CACHE, PAGES_CACHE, RUNTIME_CACHE].includes(key)).map((key) => caches.delete(key))),
+        Promise.all(keys.filter((key) => !keep.includes(key)).map((key) => caches.delete(key))),
       ),
       self.clients.claim(),
     ]),
@@ -75,13 +79,13 @@ async function networkFirstNavigation(request) {
   }
 }
 
-async function cacheFirstAsset(request) {
+async function cacheFirstAsset(request, cacheName, maxEntries) {
   const cached = await caches.match(request);
   if (cached) return cached;
   try {
     const response = await fetch(request);
     if (isCacheableResponse(response)) {
-      await putRuntime(request, response);
+      await putInCache(cacheName, request, response, maxEntries);
     }
     return response;
   } catch {
@@ -89,12 +93,12 @@ async function cacheFirstAsset(request) {
   }
 }
 
-async function networkFirstAsset(request) {
+async function networkFirstAsset(request, cacheName, maxEntries) {
   const cached = await caches.match(request);
   try {
     const response = await fetch(request);
     if (isCacheableResponse(response)) {
-      await putRuntime(request, response);
+      await putInCache(cacheName, request, response, maxEntries);
     }
     return response;
   } catch {
@@ -107,6 +111,14 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (request.referrer) {
+    try {
+      const refPath = new URL(request.referrer).pathname;
+      if (refPath === "/admin" || refPath.startsWith("/admin/")) return;
+    } catch {
+      // Ignore malformed referrer.
+    }
+  }
   // Never intercept API calls, admin surfaces, or heavy immutable 3D/geo assets.
   if (
     url.pathname.startsWith("/api/") ||
@@ -124,13 +136,13 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (["script", "style", "manifest"].includes(request.destination)) {
-    event.respondWith(networkFirstAsset(request));
+  if (["script", "style", "manifest", "font"].includes(request.destination)) {
+    event.respondWith(networkFirstAsset(request, STATIC_CACHE, MAX_STATIC_ENTRIES));
     return;
   }
 
-  if (["image", "font"].includes(request.destination)) {
-    event.respondWith(cacheFirstAsset(request));
+  if (request.destination === "image") {
+    event.respondWith(cacheFirstAsset(request, IMAGE_CACHE, MAX_IMAGE_ENTRIES));
   }
 });
 

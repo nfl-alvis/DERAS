@@ -5,7 +5,8 @@ body:has(.lapor-offline-page) {
   color: #e6ebe9;
 }
 
-.lapor-spatial-shell {
+.lapor-spatial-shell,
+.lapor-offline-page {
   --bg: #0b1012;
   --panel: rgb(14 20 23 / 86%);
   --panel-solid: #11181b;
@@ -19,13 +20,16 @@ body:has(.lapor-offline-page) {
   --warn: #f59e0b;
   --danger: #ef4444;
   --accent: #38bdf8;
-  position: relative;
-  min-height: 100dvh;
-  background: var(--bg);
   color: var(--text);
   font-family: var(--font-work-sans), ui-sans-serif, system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.5;
+}
+
+.lapor-spatial-shell {
+  position: relative;
+  min-height: 100dvh;
+  background: var(--bg);
 }
 
 .lapor-spatial-shell :where(h1, h2, h3, strong),
@@ -792,8 +796,9 @@ body:has(.lapor-offline-page) {
 .lapor-inline-error button { margin-left: auto; border: 1px solid var(--line-strong); border-radius: 3px; background: transparent; padding: 4px 8px; }
 
 /* Offline Page */
-.lapor-offline-page { display: grid; min-height: 100dvh; place-items: center; padding: 24px; }
+.lapor-offline-page { display: grid; min-height: 100dvh; place-items: center; padding: 24px; background: var(--bg); }
 .lapor-offline-panel { max-width: 480px; width: 100%; border-top: 3px solid var(--accent); padding: 28px; background: #11181b; border-radius: 4px; display: grid; gap: 12px; justify-items: center; text-align: center; }
+.lapor-offline-icon { color: var(--accent); }
 .lapor-offline-panel > h1 { margin: 0; font-size: 22px; }
 .lapor-offline-panel .lapor-safety-note { display: flex; gap: 10px; text-align: left; font-size: 12px; color: var(--muted); }
 
@@ -861,9 +866,28 @@ body:has(.lapor-offline-page) {
   .lapor-dispatch-form textarea, .lapor-dispatch-form input { font-size: 16px; }
 }
 
+@media (max-width: 959px), (pointer: coarse) {
+  .lapor-mode-switch button,
+  .lapor-hud-link,
+  .lapor-icon-btn,
+  .lapor-notif-toggle,
+  .lapor-radar-chip,
+  .lapor-history-toolbar button,
+  .lapor-draft-actions button,
+  .lapor-gps-chip,
+  .lapor-layer-switcher button,
+  .lapor-map-gps-pill,
+  .lapor-photo-overlay-actions button,
+  .lapor-inline-error button {
+    min-height: 44px;
+  }
+  .lapor-icon-btn { width: 44px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .deras-target-pulse,
-  .lapor-spin {
+  .lapor-spin,
+  .lapor-view-enter {
     animation: none !important;
   }
 }

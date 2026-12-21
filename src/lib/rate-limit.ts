@@ -92,6 +92,14 @@ function safeBucketSegment(value: string): string {
 
 const RATE_LIMIT_LUA =
   "local c = redis.call('INCR', KEYS[1]); if c == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]); end; local t = redis.call('PTTL', KEYS[1]); if t < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[1]); t = tonumber(ARGV[1]); end; return {c, t}";
+let lastUpstashWarnAt = 0;
+
+function warnUpstashFallback(reason: string): void {
+  const now = Date.now();
+  if (now - lastUpstashWarnAt < 60_000) return;
+  lastUpstashWarnAt = now;
+  console.warn("[DERAS rate-limit] Upstash fallback to in-memory:", reason);
+}
 
 export async function checkRateLimitAsync(
   namespace: string,
@@ -120,15 +128,18 @@ export async function checkRateLimitAsync(
       cache: "no-store",
     });
     if (!response.ok) {
+      warnUpstashFallback(`HTTP ${response.status}`);
       return checkRateLimit(namespace, clientKey, options);
     }
     const payload = (await response.json()) as { result?: unknown; error?: string };
     if (!payload || payload.error || !Array.isArray(payload.result) || payload.result.length < 2) {
+      warnUpstashFallback(payload?.error || "malformed response");
       return checkRateLimit(namespace, clientKey, options);
     }
     const count = Number(payload.result[0]);
     const pttl = Number(payload.result[1]);
     if (!Number.isFinite(count) || count < 1 || !Number.isFinite(pttl) || pttl < 0) {
+      warnUpstashFallback("invalid counter/pttl");
       return checkRateLimit(namespace, clientKey, options);
     }
     if (count > max) {
@@ -143,7 +154,8 @@ export async function checkRateLimitAsync(
       remaining: Math.max(0, max - count),
       retryAfterSeconds: 0,
     };
-  } catch {
+  } catch (error) {
+    warnUpstashFallback(error instanceof Error ? error.message : "network error");
     return checkRateLimit(namespace, clientKey, options);
   }
 }

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function OfflinePage() {
   return (
-    <main className="lapor-shell lapor-offline-page">
+    <main className="lapor-offline-page">
       <section className="lapor-result lapor-offline-panel">
         <span className="lapor-brand">
           <span className="lapor-brand-mark"><Waves size={25} /></span>

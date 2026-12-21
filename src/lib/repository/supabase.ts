@@ -94,25 +94,77 @@ export function normalizeSupabaseReportRow(row: RawReportRow, history?: ReportSt
   };
 }
 
+const SIGNED_URL_CACHE_TTL_MS = 5 * 60_000;
+const SIGNED_URL_CACHE_MAX = 1000;
+const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
+
+function isStorageKey(value: string | null | undefined): value is string {
+  return Boolean(value && !value.startsWith("/") && !value.startsWith("rejected:") && !/^https?:\/\//.test(value));
+}
+
+async function batchSignStorageKeys(admin: SupabaseClient, keys: string[]): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const now = Date.now();
+  const uncached = new Set<string>();
+  for (const key of keys) {
+    if (!isStorageKey(key)) continue;
+    const hit = signedUrlCache.get(key);
+    if (hit && hit.expiresAt > now) {
+      result.set(key, hit.url);
+    } else {
+      uncached.add(key);
+    }
+  }
+  if (uncached.size === 0) return result;
+  const list = [...uncached];
+  for (let i = 0; i < list.length; i += 100) {
+    const chunk = list.slice(i, i + 100);
+    const { data, error } = await admin.storage.from("report-photos").createSignedUrls(chunk, 3600);
+    if (error || !data) {
+      console.warn("[DERAS storage] batch createSignedUrls error:", error?.message ?? "empty");
+      continue;
+    }
+    for (const entry of data) {
+      if (entry.path && entry.signedUrl && !entry.error) {
+        if (signedUrlCache.size >= SIGNED_URL_CACHE_MAX) {
+          const oldest = signedUrlCache.keys().next().value;
+          if (oldest !== undefined) signedUrlCache.delete(oldest);
+        }
+        signedUrlCache.set(entry.path, { url: entry.signedUrl, expiresAt: now + SIGNED_URL_CACHE_TTL_MS });
+        result.set(entry.path, entry.signedUrl);
+      }
+    }
+  }
+  return result;
+}
+
 async function fetchStatusHistory(admin: SupabaseClient, ids: string[]): Promise<Map<string, ReportStatusEntry[]>> {
   const grouped = new Map<string, ReportStatusEntry[]>();
   if (ids.length === 0) return grouped;
   try {
-    const { data, error } = await admin
-      .from("report_status_history")
-      .select("report_id,new_status,actor,note,created_at")
-      .in("report_id", ids)
-      .order("created_at", { ascending: true });
-    if (error || !data) return grouped;
-    for (const row of data as Array<{ report_id: string; new_status: ReportStatus; actor: string; note: string | null; created_at: string }>) {
-      const list = grouped.get(row.report_id) ?? [];
-      list.push({
-        status: row.new_status,
-        at: row.created_at,
-        actor: row.actor,
-        ...(row.note ? { note: row.note } : {}),
-      });
-      grouped.set(row.report_id, list.slice(-20));
+    for (let i = 0; i < ids.length; i += 80) {
+      const chunk = ids.slice(i, i + 80);
+      const { data, error } = await admin
+        .from("report_status_history")
+        .select("report_id,new_status,actor,note,created_at")
+        .in("report_id", chunk)
+        .order("created_at", { ascending: false })
+        .limit(chunk.length * 20);
+      if (error || !data) continue;
+      for (const row of data as Array<{ report_id: string; new_status: ReportStatus; actor: string; note: string | null; created_at: string }>) {
+        const list = grouped.get(row.report_id) ?? [];
+        if (list.length >= 20) continue;
+        list.push({
+          status: row.new_status,
+          at: row.created_at,
+          actor: row.actor,
+          ...(row.note ? { note: row.note } : {}),
+        });
+        grouped.set(row.report_id, list);
+      }
+    }
+    for (const list of grouped.values()) {
+      list.reverse();
     }
   } catch {
     // Migration 202612210001_report_status_audit.sql may not yet be applied on older deployments.
@@ -122,22 +174,28 @@ async function fetchStatusHistory(admin: SupabaseClient, ids: string[]): Promise
 
 async function signAndNormalizeReports(admin: SupabaseClient, rows: RawReportRow[]): Promise<Report[]> {
   if (rows.length === 0) return [];
-  const historyMap = await fetchStatusHistory(admin, rows.map((row) => row.id));
-  return Promise.all(rows.map(async (row) => {
+  const keysToSign: string[] = [];
+  for (const row of rows) {
+    if (isStorageKey(row.image_url)) keysToSign.push(row.image_url);
+    if (isStorageKey(row.resolution_image_url)) keysToSign.push(row.resolution_image_url);
+  }
+  const [historyMap, signedMap] = await Promise.all([
+    fetchStatusHistory(admin, rows.map((row) => row.id)),
+    batchSignStorageKeys(admin, keysToSign),
+  ]);
+  return rows.map((row) => {
     const normalized = normalizeSupabaseReportRow(row, historyMap.get(row.id));
-    let imageUrl = normalized.image_url;
-    if (imageUrl && !imageUrl.startsWith("/") && !imageUrl.startsWith("rejected:") && !/^https?:\/\//.test(imageUrl)) {
-      const { data, error } = await admin.storage.from("report-photos").createSignedUrl(imageUrl, 3600);
-      if (error || !data?.signedUrl) throw new Error(`Supabase Storage: ${error?.message || "signed URL tidak tersedia"}`);
-      imageUrl = data.signedUrl;
-    }
-    let proofUrl = normalized.resolution_image_url ?? null;
-    if (proofUrl && !proofUrl.startsWith("/") && !/^https?:\/\//.test(proofUrl)) {
-      const { data } = await admin.storage.from("report-photos").createSignedUrl(proofUrl, 3600);
-      proofUrl = data?.signedUrl ?? null;
-    }
+    const imageUrl = isStorageKey(normalized.image_url)
+      ? signedMap.get(normalized.image_url) ?? ""
+      : normalized.image_url;
+    const rawProof = normalized.resolution_image_url ?? null;
+    const proofUrl = !rawProof || rawProof.startsWith("rejected:")
+      ? null
+      : isStorageKey(rawProof)
+        ? signedMap.get(rawProof) ?? null
+        : rawProof;
     return { ...normalized, image_url: imageUrl, resolution_image_url: proofUrl };
-  }));
+  });
 }
 
 function isAdminEmailFromEnv(email: string | undefined): boolean {
@@ -209,6 +267,15 @@ export class SupabaseRepository implements DerasRepository {
     };
   }
 
+  async listZones(): Promise<ZoneSnapshot[]> {
+    const { data, error } = await this.admin
+      .from("zone_snapshots")
+      .select("id,name,district,city,adm4_code,lat,lng,radius_meters,observed_weather_condition,observed_rain_score,effective_weather_condition,effective_rain_score,report_weight,risk_score,status,weather_source,weather_observed_at,weather_expires_at,is_simulated,simulation_started_at,updated_at")
+      .order("risk_score", { ascending: false });
+    assertNoError(error);
+    return (data || []) as ZoneSnapshot[];
+  }
+
   async listReports(): Promise<Report[]> {
     const rows = await this.fetchVerifiedReportRows();
     return signAndNormalizeReports(this.admin, rows);
@@ -250,6 +317,7 @@ export class SupabaseRepository implements DerasRepository {
         .eq("zone_id", zoneId)
         .gte("recorded_at", since)
         .order("recorded_at", { ascending: false })
+        .order("seq", { ascending: false })
         .limit(range === "7d" ? 672 : 200);
       if (error || !data) return [];
       return (data as ZoneRiskHistoryPoint[]).reverse();
@@ -317,15 +385,15 @@ export class SupabaseRepository implements DerasRepository {
     radiusMeters = 30,
   ): Promise<Report | null> {
     const since = new Date(Date.now() - windowMinutes * 60_000).toISOString();
-    const latDelta = Math.max(0.0005, radiusMeters / 111_000);
+    const latDelta = Math.max(0.0005, radiusMeters / 110_574);
     const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180));
-    const lngDelta = Math.max(0.0005, radiusMeters / (111_000 * cosLat));
+    const lngDelta = Math.max(0.0005, radiusMeters / (111_320 * cosLat));
     const { data, error } = await this.admin
       .from("reports")
       .select(reportColumns())
-      .eq("verification_status", "verified")
+      .in("verification_status", ["verified", "review_required"])
       .eq("issue_type", issueType)
-      .in("status", ["aktif", "ditangani"])
+      .in("status", ["aktif", "ditangani", "menunggu_verifikasi"])
       .gte("created_at", since)
       .gte("lat", lat - latDelta)
       .lte("lat", lat + latDelta)
@@ -393,12 +461,13 @@ export class SupabaseRepository implements DerasRepository {
     if (uploadedKey && previousProofKey && !previousProofKey.startsWith("/") && !/^https?:\/\//.test(previousProofKey)) {
       await this.admin.storage.from("report-photos").remove([previousProofKey]).then(() => undefined, () => undefined);
     }
-    await this.admin.from("report_status_history").insert({
+    const { error: histErr } = await this.admin.from("report_status_history").insert({
       report_id: id,
       new_status: status,
       actor,
       note: cleanNote || null,
-    }).then(() => undefined, () => undefined);
+    });
+    if (histErr) console.warn("[DERAS audit] status history insert failed:", histErr.message);
     const [signed] = await signAndNormalizeReports(this.admin, [data as unknown as RawReportRow]);
     return signed;
   }
@@ -457,12 +526,13 @@ export class SupabaseRepository implements DerasRepository {
     ) {
       await this.admin.storage.from("report-photos").remove([curRow.image_url]).then(() => undefined, () => undefined);
     }
-    await this.admin.from("report_status_history").insert({
+    const { error: histErr } = await this.admin.from("report_status_history").insert({
       report_id: id,
       new_status: input.action === "approve" ? "aktif" : "ditolak",
       actor: input.actor,
       note: cleanNote || (input.action === "approve" ? "Disetujui melalui tinjauan petugas." : "Ditolak melalui tinjauan petugas."),
-    }).then(() => undefined, () => undefined);
+    });
+    if (histErr) console.warn("[DERAS audit] moderation history insert failed:", histErr.message);
     const [signed] = await signAndNormalizeReports(this.admin, [data as unknown as RawReportRow]);
     return signed;
   }
@@ -688,7 +758,7 @@ export class SupabaseRepository implements DerasRepository {
 
   async listOfficers(): Promise<OfficerAccount[]> {
     const collected: OfficerAccount[] = [];
-    for (let page = 1; page <= 10; page += 1) {
+    for (let page = 1; page <= 100; page += 1) {
       const { data, error } = await this.admin.auth.admin.listUsers({ page, perPage: 200 });
       assertNoError(error);
       const batch = data?.users ?? [];

@@ -15,6 +15,7 @@ import {
   Waves,
   WifiOff,
 } from "lucide-react";
+import { showBrowserNotification } from "@/lib/browser-notifications";
 import type { DashboardSnapshot, Report } from "@/types/deras";
 import { fetchOwnReports, fetchSnapshot, submitReport } from "./api";
 import { formatCoordinate, formatDateTime, formatFileSize } from "./format";
@@ -39,6 +40,25 @@ type WorkspaceTab = "lapor" | "riwayat";
 
 const OWN_REPORTS_KEY = "deras.own-report-ids.v1";
 const OWN_STATUSES_KEY = "deras.own-report-statuses.v1";
+const PENDING_REVIEWS_KEY = "deras.pending-reviews.v1";
+
+function readPendingReviews(): Report[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(PENDING_REVIEWS_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((item): item is Report => Boolean(item && typeof item.id === "string")) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingReviews(items: Report[]) {
+  try {
+    localStorage.setItem(PENDING_REVIEWS_KEY, JSON.stringify(items.slice(0, 50)));
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+}
 
 function DraftThumbnail({ blob, alt }: { blob: Blob; alt: string }) {
   const imgRef = useRef<HTMLImageElement>(null);
@@ -112,6 +132,7 @@ export function LaporApp() {
   const online = useSyncExternalStore(subscribeToOnlineStatus, getOnlineStatus, getServerOnlineStatus);
   const [ownIds, setOwnIds] = useState<string[]>([]);
   const [historyReports, setHistoryReports] = useState<Report[]>([]);
+  const [pendingReports, setPendingReports] = useState<Report[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<OfflineReportDraft[]>([]);
@@ -153,29 +174,13 @@ export function LaporApp() {
       if (!ids.includes(report.id)) continue;
       const oldStatus = previous[report.id];
       if (oldStatus && oldStatus !== report.status && canNotify) {
-        const title = "Pembaruan status laporan DERAS";
-        const options: NotificationOptions = {
+        void showBrowserNotification("Pembaruan status laporan DERAS", {
           body: `Laporan "${report.description.slice(0, 60)}" berubah dari ${oldStatus} menjadi ${report.status}.`,
+          icon: "/icons/icon-192.png",
+          badge: "/icons/badge-96.png",
           tag: `deras-status-${report.id}-${report.status}`,
           data: { url: "/lapor" },
-        };
-        if ("serviceWorker" in navigator) {
-          void navigator.serviceWorker.ready
-            .then((registration) => registration.showNotification(title, options))
-            .catch(() => {
-              try {
-                new Notification(title, options);
-              } catch {
-                // Sebagian peramban seluler membatasi konstruktor Notification tanpa SW.
-              }
-            });
-        } else {
-          try {
-            new Notification(title, options);
-          } catch {
-            // Sebagian peramban seluler membatasi konstruktor Notification tanpa SW.
-          }
-        }
+        });
       }
       nextMap[report.id] = report.status;
     }
@@ -198,6 +203,10 @@ export function LaporApp() {
       if (historyRequest.current !== requestId) return;
       syncOwnStatusChanges(reports, ids);
       const owned = reports.filter((report) => ids.includes(report.id));
+      const verifiedIdSet = new Set(owned.map((r) => r.id));
+      const remainingPending = readPendingReviews().filter((item) => ids.includes(item.id) && !verifiedIdSet.has(item.id));
+      writePendingReviews(remainingPending);
+      setPendingReports(remainingPending);
       owned.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
       setHistoryReports(owned);
     } catch (error) {
@@ -238,6 +247,7 @@ export function LaporApp() {
   useEffect(() => {
     const initialRequest = window.setTimeout(() => {
       setOwnIds(readOwnIds());
+      setPendingReports(readPendingReviews());
       void refreshSnapshot();
       void refreshDrafts();
       void checkOwnStatusChanges();
@@ -261,7 +271,7 @@ export function LaporApp() {
     }
   };
 
-  const saveReportId = (id: string) => {
+  const saveReportId = (id: string, submittedReport?: Report) => {
     setOwnIds((current) => {
       const next = [id, ...current.filter((savedId) => savedId !== id)].slice(0, 100);
       try {
@@ -271,6 +281,14 @@ export function LaporApp() {
       }
       return next;
     });
+    if (submittedReport && submittedReport.verification_status === "review_required") {
+      const nextPending = [
+        submittedReport,
+        ...readPendingReviews().filter((item) => item.id !== submittedReport.id),
+      ].slice(0, 50);
+      writePendingReviews(nextPending);
+      setPendingReports(nextPending);
+    }
   };
 
   const retryDraft = async (draft: OfflineReportDraft) => {
@@ -295,7 +313,7 @@ export function LaporApp() {
         });
         return;
       }
-      if (response.report?.id) saveReportId(response.report.id);
+      if (response.report?.id) saveReportId(response.report.id, response.report);
       await removeDraft(draft.id);
       await refreshDrafts();
       void refreshHistory();
@@ -491,6 +509,7 @@ export function LaporApp() {
                   >
                     <HistoryView
                       reports={historyReports}
+                      pendingReports={pendingReports}
                       storedCount={ownIds.length}
                       loading={historyLoading}
                       error={historyError}

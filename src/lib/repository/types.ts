@@ -85,6 +85,7 @@ export interface ProofImageInput {
 export interface DerasRepository {
   readonly mode: "local" | "supabase";
   snapshot(): Promise<DashboardSnapshot>;
+  listZones(): Promise<ZoneSnapshot[]>;
   listReports(): Promise<Report[]>;
   listReviewReports(): Promise<Report[]>;
   listAlerts(): Promise<Alert[]>;
@@ -131,9 +132,4 @@ export interface DerasRepository {
   appendAuditLog(entry: AppendAuditInput): Promise<AdminAuditEntry>;
   getSettings(): Promise<OperationalSettings>;
   updateSettings(patch: Partial<OperationalSettings>): Promise<OperationalSettings>;
-}
-
-export function newInAppAlertCount(before: Alert[], after: Alert[]): number {
-  const ids = new Set(before.map((alert) => alert.id));
-  return after.filter((alert) => !ids.has(alert.id)).length;
 }

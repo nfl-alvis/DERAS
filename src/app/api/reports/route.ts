@@ -44,10 +44,14 @@ export async function POST(request: Request): Promise<Response> {
     if (!contentType.toLowerCase().startsWith("multipart/form-data")) {
       return json({ error: "Gunakan multipart/form-data dengan foto, koordinat, dan deskripsi." }, 400);
     }
+    const contentLength = Number(request.headers.get("content-length") || 0);
+    if (Number.isFinite(contentLength) && contentLength > 5 * 1024 * 1024) {
+      return json({ error: "Ukuran permintaan melebihi batas unggahan (foto maks. 4 MB)." }, 413);
+    }
     const input = await validateReportForm(await request.formData());
     const result = await verifyReportImage(input.bytes, input.mime, input.description);
 
-    if (result.verificationStatus === "verified") {
+    if (result.verificationStatus === "verified" || result.verificationStatus === "review_required") {
       const duplicate = await repository.findNearbyDuplicate(
         input.lat,
         input.lng,

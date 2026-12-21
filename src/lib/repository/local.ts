@@ -235,6 +235,12 @@ export class LocalRepository implements DerasRepository {
     return this.read((state) => this.snapshotFromState(state));
   }
 
+  async listZones(): Promise<ZoneSnapshot[]> {
+    return this.read((state) =>
+      clone(state.zones).sort((a, b) => b.risk_score - a.risk_score || a.name.localeCompare(b.name)),
+    );
+  }
+
   async listReports(): Promise<Report[]> {
     return this.read((state) => this.withSignedUrls(state, publicReports(state.reports)));
   }
@@ -403,8 +409,8 @@ export class LocalRepository implements DerasRepository {
     return this.read((state) => {
       const cutoff = Date.now() - windowMinutes * 60_000;
       const match = state.reports.find((report) => {
-        if (report.verification_status !== "verified") return false;
-        if (report.status !== "aktif" && report.status !== "ditangani") return false;
+        if (report.verification_status !== "verified" && report.verification_status !== "review_required") return false;
+        if (report.status !== "aktif" && report.status !== "ditangani" && report.status !== "menunggu_verifikasi") return false;
         if (report.issue_type !== issueType) return false;
         if (Date.parse(report.created_at) < cutoff) return false;
         return distanceMeters({ lat, lng }, report) <= radiusMeters;
@@ -762,6 +768,12 @@ export class LocalRepository implements DerasRepository {
       const list = state.officers ?? [];
       const target = list.find((o) => o.id === id);
       if (!target) return null;
+      if ((input.active === false || input.role === "petugas") && target.active && target.role === "admin") {
+        const activeAdmins = list.filter((o) => o.active && o.role === "admin");
+        if (activeAdmins.length <= 1) {
+          throw new Error("LAST_ADMIN:Tidak dapat menonaktifkan atau menurunkan admin aktif terakhir.");
+        }
+      }
       if (input.email !== undefined) {
         const nextEmail = input.email.trim().toLowerCase();
         if (list.some((o) => o.id !== id && o.email.toLowerCase() === nextEmail)) {
@@ -783,6 +795,13 @@ export class LocalRepository implements DerasRepository {
       if (!Array.isArray(state.officers)) return false;
       const index = state.officers.findIndex((o) => o.id === id);
       if (index < 0) return false;
+      const target = state.officers[index];
+      if (target.active && target.role === "admin") {
+        const activeAdmins = state.officers.filter((o) => o.active && o.role === "admin");
+        if (activeAdmins.length <= 1) {
+          throw new Error("LAST_ADMIN:Tidak dapat menghapus admin aktif terakhir.");
+        }
+      }
       state.officers.splice(index, 1);
       return true;
     });

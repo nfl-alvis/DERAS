@@ -320,6 +320,7 @@ function createResources() {
       reflectivity: 0.9,
       transparent: true,
       opacity: 0.9,
+      depthWrite: false,
       envMapIntensity: 1.35,
     }),
     stick: new THREE.MeshStandardMaterial({
@@ -410,6 +411,7 @@ export function FlowingDebris() {
           frustumCulled={false}
           castShadow={false}
           receiveShadow
+          renderOrder={batch.kind === "bag" || batch.kind === "bottle" ? 2 : 0}
         />
       ))}
     </group>

@@ -41,6 +41,10 @@ export async function PATCH(
     const alertBaseline = await captureTelegramAlertBaseline(repository);
 
     if (contentType.startsWith("multipart/form-data")) {
+      const contentLength = Number(request.headers.get("content-length") || 0);
+      if (Number.isFinite(contentLength) && contentLength > 5 * 1024 * 1024) {
+        return json({ error: "Ukuran permintaan melebihi batas unggahan (foto maks. 4 MB)." }, 413);
+      }
       const formData = await request.formData();
       const rawStatus = String(formData.get("status") ?? "").trim();
       const statusParsed = statusEnum.safeParse(rawStatus);

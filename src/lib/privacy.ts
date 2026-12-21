@@ -1,14 +1,27 @@
 import type { Report } from "@/types/deras";
 
+const INSTITUTIONAL_LABEL_RE =
+  /^(warga|relawan|petugas|kader|tim|admin)(\s+(deras|sistem|utama|rw|rt|kelurahan|kota|lapangan|siaga|posko|dinoyo|lowokwaru|blimbing|sawojajar|kedungkandang|jodipan|klojen|sukun)(\s+\d{1,3})?)?$/i;
+
 /**
  * Redacts personal identifying reporter names for unauthenticated public viewers
- * while keeping institutional labels and authenticated officer views intact.
+ * while keeping concise institutional labels and authenticated officer views intact.
  */
 export function redactReporterName(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return "Warga DERAS";
-  if (/^(warga|relawan|petugas|kader|tim|admin)\b/i.test(trimmed)) return trimmed;
-  const parts = trimmed.split(/\s+/).filter(Boolean);
+  const looksLikeEmailOrPhone = trimmed.includes("@") || (trimmed.match(/\d/g)?.length ?? 0) >= 6;
+  if (!looksLikeEmailOrPhone && INSTITUTIONAL_LABEL_RE.test(trimmed)) {
+    return trimmed;
+  }
+  const cleanSource = looksLikeEmailOrPhone && trimmed.includes("@")
+    ? trimmed.split("@")[0]
+    : trimmed;
+  const parts = cleanSource
+    .split(/\s+/)
+    .map((p) => p.replace(/^[^a-zA-Z0-9]+/, ""))
+    .filter(Boolean);
+  if (parts.length === 0) return "W***";
   if (parts.length === 1) {
     return `${parts[0].slice(0, 1).toUpperCase()}***`;
   }

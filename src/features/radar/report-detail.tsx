@@ -90,13 +90,18 @@ export default function ReportDetail({ report, zone, onClose, onAuthRequired, on
       setFeedback({ kind: "error", text: "Foto bukti harus JPEG, PNG, atau WebP." });
       return;
     }
+    if (file.size === 0) {
+      if (proofInputRef.current) proofInputRef.current.value = "";
+      setFeedback({ kind: "error", text: "File foto bukti kosong." });
+      return;
+    }
     setProofCompressing(true);
     setFeedback(null);
     try {
       const processed = await compressReportImage(file);
       if (processed.file.size > 4 * 1024 * 1024) {
         if (proofInputRef.current) proofInputRef.current.value = "";
-        setFeedback({ kind: "error", text: "Ukuran foto bukti melebihi 4 MB." });
+        setFeedback({ kind: "error", text: "Ukuran foto bukti masih melebihi 4 MB setelah kompresi." });
         return;
       }
       setProofFile(processed.file);

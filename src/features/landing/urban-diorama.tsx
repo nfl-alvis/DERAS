@@ -699,7 +699,7 @@ function ExitTrussBridge({
       {/* Dual heavy steel underside I-beam girders spanning pier-to-pier into walls */}
       {[-0.88, 0.88].map((dz) => (
         <group key={dz} position={[0, deckY - 0.22, dz]}>
-          <mesh material={mats.darkSteel} castShadow>
+          <mesh material={mats.darkSteel}>
             <boxGeometry args={[14.4, 0.44, 0.12]} />
           </mesh>
           <mesh position={[0, -0.22, 0]} material={mats.darkSteel}>
@@ -722,7 +722,7 @@ function ExitTrussBridge({
 
       {/* Suspended municipal utility water main pipe anchored deep into both stone walls */}
       <group position={[0, deckY - 0.68, 0.35]}>
-        <mesh rotation={[0, 0, Math.PI / 2]} material={mats.pipe} castShadow>
+        <mesh rotation={[0, 0, Math.PI / 2]} material={mats.pipe}>
           <cylinderGeometry args={[0.21, 0.21, 14.8, 20]} />
         </mesh>
         <mesh position={[0, -0.06, -0.42]} rotation={[0, 0, Math.PI / 2]} material={mats.darkSteel}>
@@ -745,7 +745,7 @@ function ExitTrussBridge({
       {[-1.08, 1.08].map((dz) => (
         <group key={dz} position={[0, deckY + 0.3, dz]}>
           {/* Top & bottom chords */}
-          <mesh position={[0, trussH, 0]} material={mats.steel} castShadow>
+          <mesh position={[0, trussH, 0]} material={mats.steel}>
             <boxGeometry args={[span + 0.3, 0.14, 0.16]} />
           </mesh>
           <mesh position={[0, 0, 0]} material={mats.steel}>
@@ -760,7 +760,7 @@ function ExitTrussBridge({
             const x = -span / 2 + i * bayWidth;
             return (
               <group key={i} position={[x, 0, 0]}>
-                <mesh position={[0, trussH / 2, 0]} material={mats.steel} castShadow>
+                <mesh position={[0, trussH / 2, 0]} material={mats.steel}>
                   <boxGeometry args={[0.11, trussH, 0.13]} />
                 </mesh>
                 <mesh position={[0, trussH, 0]} material={mats.darkSteel}>
@@ -780,7 +780,6 @@ function ExitTrussBridge({
                 position={[xCenter, trussH / 2, 0]}
                 rotation={[0, 0, angle]}
                 material={mats.steel}
-                castShadow
               >
                 <boxGeometry args={[diagLen, 0.095, 0.1]} />
               </mesh>
@@ -983,7 +982,7 @@ function ExitEnvironment({ textures, anisotropy, lighting }: { textures: Drainag
       </group>
 
       {/* Subtle turbulent foam discharge ribbon right outside culvert exit mouth */}
-      <mesh position={[0, DRAINAGE.waterY + 0.015, -13.1]} rotation={[-Math.PI / 2, 0, 0]} material={mats.dischargeFoam}>
+      <mesh position={[0, DRAINAGE.waterY + 0.015, -13.1]} rotation={[-Math.PI / 2, 0, 0]} material={mats.dischargeFoam} renderOrder={2}>
         <planeGeometry args={[5.8, 1.8]} />
       </mesh>
 

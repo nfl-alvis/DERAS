@@ -4,10 +4,10 @@ All PBR texture sets in this directory are sourced from **Poly Haven** and relea
 
 | Directory | Poly Haven Asset | Maps | Resolution |
 | --- | --- | --- | --- |
-| `concrete_wall_008/` | https://polyhaven.com/a/concrete_wall_008 | `diff.jpg`, `nor_gl.jpg`, `rough.jpg`, `ao.jpg` | 2K diff/normal, 1K rough/ao JPG |
+| `concrete_wall_008/` | https://polyhaven.com/a/concrete_wall_008 | `diff.jpg`, `nor_gl.jpg`, `rough.jpg`, `ao.jpg` | 1K JPG (optimized) |
 | `worn_mossy_plasterwall/` | https://polyhaven.com/a/worn_mossy_plasterwall | `diff.jpg`, `nor_gl.jpg`, `rough.jpg` | 1K JPG (optimized) |
 | `mossy_stone_wall/` | https://polyhaven.com/a/mossy_stone_wall | `diff.jpg`, `nor_gl.jpg`, `rough.jpg` | 1K JPG (optimized) |
-| `rusty_metal_04/` | https://polyhaven.com/a/rusty_metal_04 | `diff.jpg`, `nor_gl.jpg`, `rough.jpg`, `metal.jpg` | 2K diff/normal, 1K rough/metal JPG |
+| `rusty_metal_04/` | https://polyhaven.com/a/rusty_metal_04 | `diff.jpg`, `nor_gl.jpg`, `rough.jpg`, `metal.jpg` | 1K JPG (optimized) |
 | `mossy_rock/` | https://polyhaven.com/a/mossy_rock | `diff.jpg`, `nor_gl.jpg`, `rough.jpg` | 1K JPG (optimized) |
 | `asphalt_02/` | https://polyhaven.com/a/asphalt_02 | `diff.jpg`, `nor_gl.jpg`, `rough.jpg` | 1K JPG (optimized) |
 | `river_small_rocks/` | https://polyhaven.com/a/river_small_rocks | `diff.jpg`, `nor_gl.jpg`, `rough.jpg` | 1K JPG (optimized) |

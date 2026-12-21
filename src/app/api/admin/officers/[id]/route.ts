@@ -59,6 +59,9 @@ export async function PATCH(
     if (error instanceof Error && error.message.startsWith("DUPLICATE_EMAIL:")) {
       return json({ error: "Email tersebut sudah digunakan akun lain." }, 409);
     }
+    if (error instanceof Error && error.message.startsWith("LAST_ADMIN:")) {
+      return json({ error: error.message.replace("LAST_ADMIN:", "") }, 400);
+    }
     return serverError(error);
   }
 }
@@ -95,6 +98,9 @@ export async function DELETE(
     });
     return json({ ok: true, deletedId: id, message: "Akun petugas dihapus." });
   } catch (error) {
+    if (error instanceof Error && error.message.startsWith("LAST_ADMIN:")) {
+      return json({ error: error.message.replace("LAST_ADMIN:", "") }, 400);
+    }
     return serverError(error);
   }
 }

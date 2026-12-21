@@ -133,7 +133,7 @@ export function MalangRegionLayer({
   }, [highlightedAdm4, onClickUnmonitored, onSelectZone, selectedZoneId, zones]);
 
   const zoneSignature = useMemo(
-    () => zones.map((z) => `${z.id}:${z.adm4_code}:${z.status}:${z.risk_score}`).join("|"),
+    () => zones.map((z) => `${z.id}:${z.name}:${z.adm4_code}:${z.status}:${z.risk_score}`).join("|"),
     [zones],
   );
 
@@ -141,11 +141,12 @@ export function MalangRegionLayer({
   useEffect(() => {
     const layerGroup = kelGeoRef.current;
     if (!layerGroup) return;
+    const currentZones = zonesRef.current;
     layerGroup.eachLayer((layer) => {
       const pathLayer = layer as L.Path & { feature?: GeoFeature<KelurahanProperties> };
       const props = pathLayer.feature?.properties;
       if (!props) return;
-      const zone = matchZoneForFeature(props, zones);
+      const zone = matchZoneForFeature(props, currentZones);
       if (zone) {
         const isSelected = zone.id === selectedZoneId;
         const color = RISK_COLORS[zone.status];
@@ -175,7 +176,7 @@ export function MalangRegionLayer({
         );
       }
     });
-  }, [highlightedAdm4, palette, selectedZoneId, zoneSignature, zones]);
+  }, [highlightedAdm4, palette, selectedZoneId, zoneSignature]);
 
   const labelMarkers = useMemo(() => {
     if (!data || !showLabels) return [];

@@ -14,7 +14,7 @@ import { getWibHour, getWibLightingPreset, getWibPeriod } from "../src/features/
 import { createDemoState } from "../src/lib/demo-data";
 import { normalizeSupabaseReportRow } from "../src/lib/repository/supabase";
 import { checkRateLimit, checkRateLimitAsync, checkReportRateLimit, resetRateLimitsForTest } from "../src/lib/rate-limit";
-import { createOfficerSessionToken, isAllowedOfficerEmail, isSameOriginRequest, lookupOfficerSession, requireAdmin, OFFICER_COOKIE_NAME, verifyOfficerSessionToken } from "../src/lib/auth";
+import { createOfficerSessionToken, isAllowedOfficerEmail, isSameOriginRequest, lookupOfficerSession, requireAdmin, requireOfficer, OFFICER_COOKIE_NAME, verifyOfficerSessionToken } from "../src/lib/auth";
 import { hashPassword, verifyPassword } from "../src/lib/passwords";
 import { isAdminHost, resolveAdminSubdomainOrigin } from "../src/lib/admin-host";
 import { redactReporterName, projectReportForViewer } from "../src/lib/privacy";
@@ -28,7 +28,8 @@ import { GET as getZoneHistoryRoute } from "../src/app/api/zones/[id]/history/ro
 import { POST as createZoneRoute } from "../src/app/api/zones/route";
 import { invalidateOperationalSettingsCache } from "../src/lib/settings-cache";
 import { resetRepositoryForTest } from "../src/lib/repository";
-import { requireOfficerKey } from "../src/lib/api";
+import { GET as getZonesRoute } from "../src/app/api/zones/route";
+import { rainScoreForCondition } from "../src/lib/weather";
 import type { CreateReportInput } from "../src/lib/repository/types";
 import { createLocalMediaUrl, verifyLocalMediaSignature } from "../src/lib/local-media";
 import { autoDeliverNewSiagaAlerts } from "../src/lib/telegram";
@@ -368,17 +369,19 @@ test("auth & security: fail-closed in production, signed cookie session, CSRF, p
   delete process.env.OFFICER_API_KEY;
   delete process.env.ALLOW_UNAUTHENTICATED_DEMO;
   Object.assign(process.env, { NODE_ENV: "production" });
-  const missing = requireOfficerKey(new Request("https://example.com/api/zones"), "mengelola zona");
-  assert.equal(missing?.status, 503);
+  const missing = await requireOfficer(new Request("https://example.com/api/zones"), "mengelola zona");
+  assert.equal(missing.ok, false);
+  if (!missing.ok) assert.equal(missing.response.status, 503);
 
   process.env.OFFICER_API_KEY = "super-secret-officer-key-123";
-  const denied = requireOfficerKey(new Request("https://example.com/api/zones"), "mengelola zona");
-  assert.equal(denied?.status, 401);
-  const allowed = requireOfficerKey(
+  const denied = await requireOfficer(new Request("https://example.com/api/zones"), "mengelola zona");
+  assert.equal(denied.ok, false);
+  if (!denied.ok) assert.equal(denied.response.status, 401);
+  const allowed = await requireOfficer(
     new Request("https://example.com/api/zones", { headers: { "x-officer-key": "super-secret-officer-key-123" } }),
     "mengelola zona",
   );
-  assert.equal(allowed, null);
+  assert.equal(allowed.ok, true);
 
   const created = await createOfficerSessionToken({ sub: "u1", name: "Raka", role: "petugas", provider: "officer-key" });
   assert.ok(created);
@@ -889,13 +892,15 @@ test("wib-lighting: classifies Pagi, Siang, Senja, and Malam accurately in Asia/
   const nightPreset = getWibLightingPreset(nightWib);
   assert.equal(nightPreset.period, "malam");
   assert.equal(nightPreset.showHdriBackground, false);
-  assert.ok(nightPreset.lampPoolIntensity > 0);
+  assert.ok(nightPreset.lampGlowOpacity > 0);
+  assert.ok(nightPreset.waterDepthScale < 0.2);
 
   // 2026-12-21T05:30Z == 12:30 WIB (Siang)
   const noonPreset = getWibLightingPreset(new Date("2026-12-21T05:30:00.000Z"));
   assert.equal(noonPreset.period, "siang");
   assert.equal(noonPreset.showHdriBackground, true);
-  assert.equal(noonPreset.lampPoolIntensity, 0);
+  assert.equal(noonPreset.lampGlowOpacity, 0);
+  assert.equal(noonPreset.waterDepthScale, 1);
 });
 
 test("malang point-in-polygon resolves all 6 DERAS zones and 7 seeded reports inside their exact ADM4 polygons", async () => {
@@ -1271,4 +1276,89 @@ test("round-2 hardening: session scope isolation, status_history actor redaction
   badForm.set("lat", "-7.95");
   badForm.set("description", "Pendek");
   await assert.rejects(() => validateReportForm(badForm), /10 karakter/);
+});
+
+test("round-3 hardening: officer key cannot mint admin cookie, malformed cookie safe, privacy bypass closed, English BMKG descriptors, atomic last-admin, GET /api/zones", async (t) => {
+  const dir = await temporaryDirectory(t);
+  const prevDir = process.env.DERAS_DATA_DIR;
+  const prevEnv = process.env.NODE_ENV;
+  const prevAdminKey = process.env.ADMIN_API_KEY;
+  const prevOfficerKey = process.env.OFFICER_API_KEY;
+  const prevSessionSecret = process.env.OFFICER_SESSION_SECRET;
+  const prevAdminSecret = process.env.ADMIN_SESSION_SECRET;
+  const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevSupaAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const prevSupaSrv = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.DERAS_DATA_DIR = dir;
+  resetRepositoryForTest();
+  t.after(() => {
+    resetRepositoryForTest();
+    Object.assign(process.env, { NODE_ENV: prevEnv });
+    const restore = (k: string, v: string | undefined) => {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    };
+    restore("DERAS_DATA_DIR", prevDir);
+    restore("ADMIN_API_KEY", prevAdminKey);
+    restore("OFFICER_API_KEY", prevOfficerKey);
+    restore("OFFICER_SESSION_SECRET", prevSessionSecret);
+    restore("ADMIN_SESSION_SECRET", prevAdminSecret);
+    restore("NEXT_PUBLIC_SUPABASE_URL", prevSupaUrl);
+    restore("NEXT_PUBLIC_SUPABASE_ANON_KEY", prevSupaAnon);
+    restore("SUPABASE_SERVICE_ROLE_KEY", prevSupaSrv);
+  });
+
+  // 1. OFFICER_API_KEY alone must NOT sign admin-scope cookies in production.
+  Object.assign(process.env, { NODE_ENV: "production" });
+  delete process.env.ADMIN_API_KEY;
+  delete process.env.OFFICER_SESSION_SECRET;
+  delete process.env.ADMIN_SESSION_SECRET;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.OFFICER_API_KEY = "officer-only-secret-key-value-123";
+  assert.equal(await createOfficerSessionToken({ sub: "evil", name: "X", role: "admin", provider: "admin-key" }, "admin"), null);
+
+  // 2. Malformed percent-encoded cookie must NOT throw URIError.
+  Object.assign(process.env, { NODE_ENV: "test" });
+  const badCookieLookup = await lookupOfficerSession(
+    new Request("http://localhost/api/zones", { headers: { cookie: `${OFFICER_COOKIE_NAME}=%E0%A4%A` } }),
+  );
+  assert.equal(badCookieLookup.session, null);
+
+  // 3. Tightened privacy redaction closes email/personal-prefix bypasses.
+  assert.equal(redactReporterName("admin@malang.go.id"), "A***");
+  assert.equal(redactReporterName("Petugas Budi Santoso"), "Petugas B.");
+  assert.equal(redactReporterName("Raka (RW 04)"), "Raka R.");
+  assert.equal(redactReporterName("Relawan Dinoyo"), "Relawan Dinoyo");
+  assert.equal(redactReporterName("Warga DERAS"), "Warga DERAS");
+
+  // 4. English BMKG weather descriptors + space-separated UTC datetime.
+  assert.equal(rainScoreForCondition("Thunderstorm"), 5);
+  assert.equal(rainScoreForCondition("Heavy Rain"), 4);
+  assert.equal(rainScoreForCondition("Moderate Rain"), 3);
+  assert.equal(rainScoreForCondition("Light Drizzle"), 2);
+  const utcSpace = selectNextThreeHourForecast(
+    { data: [{ cuaca: [[{ utc_datetime: "2026-12-22 10:00:00", weather_desc_en: "Heavy Rain", t: 24, hu: 92 }]] }] },
+    new Date("2026-12-22T09:30:00.000Z"),
+  );
+  assert.equal(utcSpace?.rain_score, 4);
+
+  // 5. Atomic last-admin guard inside LocalRepository.
+  const repo = new LocalRepository(dir);
+  const soleAdmin = await repo.createOfficer({
+    name: "Admin Tunggal",
+    email: "sole@deras.local",
+    password: "StrongPassword123!",
+    role: "admin",
+    active: true,
+  });
+  await assert.rejects(() => repo.deleteOfficer(soleAdmin.id), /LAST_ADMIN:/);
+  await assert.rejects(() => repo.updateOfficer(soleAdmin.id, { role: "petugas" }), /LAST_ADMIN:/);
+
+  // 6. GET /api/zones returns 6 zones cleanly using listZones().
+  const zonesRes = await getZonesRoute();
+  assert.equal(zonesRes.status, 200);
+  const zonesBody = (await zonesRes.json()) as ZoneSnapshot[];
+  assert.equal(zonesBody.length, 6);
 });

@@ -133,7 +133,7 @@ BEGIN
   ) VALUES (
     '20000000-0000-4000-8000-000000000098', lowokwaru_id,
     'Pengujian Penolakan DERAS', -7.9571, 112.6325,
-    '/seed/reports/drainase-tersumbat.jpg',
+    'rejected:omitted',
     'Foto pengujian yang ditolak agar tidak memengaruhi skor zona.',
     'rejected', false, 'tidak_valid', 'ditolak'
   );
@@ -186,7 +186,7 @@ BEGIN
     SELECT risk_score
     FROM public.zone_risk_history
     WHERE zone_id = lowokwaru_id
-    ORDER BY recorded_at DESC
+    ORDER BY recorded_at DESC, seq DESC
     LIMIT 1
   ) <> 3 THEN
     RAISE EXCEPTION 'Latest zone_risk_history row is stale after simulation reset';
@@ -205,6 +205,13 @@ BEGIN
   BEGIN
     PERFORM 1 FROM public.reports LIMIT 1;
     RAISE EXCEPTION 'Anonymous client can directly SELECT public.reports';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
+    PERFORM public.zone_risk_components('10000000-0000-4000-8000-000000000002');
+    RAISE EXCEPTION 'Anonymous client executed SECURITY DEFINER zone_risk_components';
   EXCEPTION WHEN insufficient_privilege THEN
     NULL;
   END;

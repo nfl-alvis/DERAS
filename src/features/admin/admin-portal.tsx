@@ -96,7 +96,7 @@ export function AdminPortal() {
         fetch("/api/admin/audit?limit=80", { cache: "no-store", signal: controller.signal }),
       ]);
       if (controller.signal.aborted) return;
-      if (overviewRes.status === 401 || officersRes.status === 401) {
+      if (overviewRes.status === 401 || officersRes.status === 401 || auditRes.status === 401) {
         setSession(null);
         return;
       }
@@ -235,7 +235,6 @@ export function AdminPortal() {
         {tab === "pengaturan" && summary && (
           <div role="tabpanel" aria-label="Pengaturan">
             <SettingsTab
-              key={JSON.stringify(summary.settings)}
               initial={summary.settings}
               onSaved={() => void loadAdminData()}
             />
@@ -305,20 +304,22 @@ function AdminLoginView({
           <p>Kelola akun petugas, pengaturan risiko, dan jejak audit operasional.</p>
         </div>
         <form className={styles.form} onSubmit={handleSubmit}>
-          <div className={styles.tabs} role="tablist" aria-label="Metode masuk admin">
-            {authMode === "supabase" ? (
-              <button type="button" role="tab" aria-selected={tab === "supabase"} className={tab === "supabase" ? styles.tabBtnActive : styles.tabBtn} onClick={() => setTab("supabase")}>
-                Supabase Auth
+          {(authMode === "supabase" ? keyRequired : !keyRequired) && (
+            <div className={styles.tabs} role="tablist" aria-label="Metode masuk admin">
+              {authMode === "supabase" ? (
+                <button type="button" role="tab" aria-selected={tab === "supabase"} className={tab === "supabase" ? styles.tabBtnActive : styles.tabBtn} onClick={() => { setError(null); setTab("supabase"); }}>
+                  Supabase Auth
+                </button>
+              ) : (
+                <button type="button" role="tab" aria-selected={tab === "local-account"} className={tab === "local-account" ? styles.tabBtnActive : styles.tabBtn} onClick={() => { setError(null); setTab("local-account"); }}>
+                  Akun / Demo
+                </button>
+              )}
+              <button type="button" role="tab" aria-selected={tab === "key"} className={tab === "key" ? styles.tabBtnActive : styles.tabBtn} onClick={() => { setError(null); setTab("key"); }}>
+                Kunci Admin
               </button>
-            ) : !keyRequired ? (
-              <button type="button" role="tab" aria-selected={tab === "local-account"} className={tab === "local-account" ? styles.tabBtnActive : styles.tabBtn} onClick={() => setTab("local-account")}>
-                Akun / Demo
-              </button>
-            ) : null}
-            <button type="button" role="tab" aria-selected={tab === "key"} className={tab === "key" ? styles.tabBtnActive : styles.tabBtn} onClick={() => setTab("key")}>
-              Kunci Admin
-            </button>
-          </div>
+            </div>
+          )}
 
           {tab === "supabase" ? (
             <>
@@ -459,8 +460,9 @@ function OfficersTab({
     setPassword("");
     setFeedback(null);
     window.setTimeout(() => {
-      nameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-      nameInputRef.current?.focus();
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      nameInputRef.current?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+      nameInputRef.current?.focus({ preventScroll: true });
     }, 0);
   };
 
@@ -786,6 +788,9 @@ function AuditTab({ entries }: { entries: AdminAuditEntry[] }) {
                 Tampilkan lebih banyak ({entries.length - visibleCount} tersisa)
               </button>
             </div>
+          )}
+          {entries.length >= 80 && (
+            <p className={styles.hint} style={{ marginTop: 8 }}>Menampilkan maksimal 80 entri log audit terbaru.</p>
           )}
         </>
       )}

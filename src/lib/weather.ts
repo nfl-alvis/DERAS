@@ -2,9 +2,11 @@ import type { WeatherReading } from "@/types/deras";
 import { parseAdm4 } from "@/lib/validation";
 
 const DEFAULT_CACHE_MINUTES = 15;
+const NEGATIVE_CACHE_MS = 30_000;
 const DEFAULT_BMKG_URL = "https://api.bmkg.go.id/publik/prakiraan-cuaca";
 const MAX_CACHE_ENTRIES = 200;
 const cache = new Map<string, WeatherReading>();
+const negativeCache = new Map<string, number>();
 
 export function getWeatherCacheMs(overrideMinutes?: number): number {
   const configured = overrideMinutes ?? Number(process.env.BMKG_CACHE_MINUTES);
@@ -14,10 +16,10 @@ export function getWeatherCacheMs(overrideMinutes?: number): number {
 
 export function rainScoreForCondition(condition: string): number {
   const value = condition.toLocaleLowerCase("id-ID");
-  if (/petir|ekstrem|badai/.test(value)) return 5;
-  if (/sangat lebat|hujan lebat|lebat/.test(value)) return 4;
-  if (/sedang/.test(value)) return 3;
-  if (/hujan|gerimis/.test(value)) return 2;
+  if (/petir|ekstrem|badai|thunderstorm|lightning|severe/.test(value)) return 5;
+  if (/sangat lebat|hujan lebat|lebat|heavy rain/.test(value)) return 4;
+  if (/sedang|moderate rain/.test(value)) return 3;
+  if (/hujan|gerimis|rain|drizzle|shower/.test(value)) return 2;
   return 1;
 }
 
@@ -41,8 +43,14 @@ export interface SelectedForecast {
 }
 
 function forecastDate(slot: ForecastSlot): Date | null {
-  const utc = slot.utc_datetime ? new Date(slot.utc_datetime) : null;
-  if (utc && !Number.isNaN(utc.getTime())) return utc;
+  if (slot.utc_datetime) {
+    const rawUtc = slot.utc_datetime.trim();
+    const normalizedUtc = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(rawUtc)
+      ? `${rawUtc.replace(" ", "T")}Z`
+      : rawUtc;
+    const utc = new Date(normalizedUtc);
+    if (!Number.isNaN(utc.getTime())) return utc;
+  }
   if (!slot.local_datetime) return null;
   const normalized = slot.local_datetime.includes("T")
     ? slot.local_datetime
@@ -141,6 +149,10 @@ export async function getBmkgWeather(
   if (!options.force && cached && new Date(cached.expires_at).getTime() > now.getTime()) {
     return { ...cached, source: "cache" };
   }
+  const negUntil = negativeCache.get(adm4);
+  if (!options.force && negUntil && negUntil > now.getTime()) {
+    return fallbackReading(adm4, now, cached, options.cacheMinutes);
+  }
   const fetchImplementation = options.fetchImplementation ?? fetch;
   const configuredTimeout = Number(process.env.BMKG_TIMEOUT_MS);
   const timeoutMs = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 8_000;
@@ -173,9 +185,11 @@ export async function getBmkgWeather(
       const oldestKey = cache.keys().next().value;
       if (oldestKey !== undefined) cache.delete(oldestKey);
     }
+    negativeCache.delete(adm4);
     cache.set(adm4, reading);
     return reading;
   } catch (error) {
+    negativeCache.set(adm4, now.getTime() + NEGATIVE_CACHE_MS);
     console.warn("[DERAS weather] BMKG fetch fallback", {
       adm4,
       reason: error instanceof Error ? error.message : "unknown error",
@@ -188,4 +202,5 @@ export async function getBmkgWeather(
 
 export function clearWeatherCacheForTest(): void {
   cache.clear();
+  negativeCache.clear();
 }

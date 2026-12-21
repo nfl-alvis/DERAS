@@ -161,6 +161,7 @@ export function ZoneTrendChart({ zoneId, siagaThreshold, refreshToken }: ZoneTre
         <>
           <svg
             className={styles.trendSvg}
+            style={loading ? { opacity: 0.55 } : undefined}
             viewBox={`0 0 ${CHART_W} ${CHART_H}`}
             role="img"
             aria-label={`Grafik tren risiko ${range === "24h" ? "24 jam" : "7 hari"} terakhir, minimum ${metrics.min}, puncak ${metrics.max}, terkini ${metrics.latest.risk_score}`}
@@ -175,6 +176,9 @@ export function ZoneTrendChart({ zoneId, siagaThreshold, refreshToken }: ZoneTre
               strokeDasharray="3 3"
               opacity="0.7"
             />
+            <text x={CHART_W - PAD_X} y={Math.max(9, metrics.thresholdY - 2)} fill="#f87171" fontSize="7.5" textAnchor="end" opacity="0.85">
+              SIAGA
+            </text>
             {metrics.coords.map((c) =>
               c.rainH > 0 ? (
                 <rect
@@ -211,14 +215,12 @@ export function ZoneTrendChart({ zoneId, siagaThreshold, refreshToken }: ZoneTre
                 fill={c.point.status === "siaga" ? "#ef4444" : c.point.status === "waspada" ? "#f59e0b" : "#10b981"}
               />
             ))}
-            {metrics.coords.length === 1 ? (
+            {metrics.coords.length === 1 || metrics.lastLabel === metrics.firstLabel ? (
               <text x={CHART_W / 2} y={CHART_H - 3} fill="#7d96a2" fontSize="9" textAnchor="middle">{metrics.firstLabel}</text>
             ) : (
               <>
                 <text x={PAD_X} y={CHART_H - 3} fill="#7d96a2" fontSize="9">{metrics.firstLabel}</text>
-                {metrics.lastLabel !== metrics.firstLabel ? (
-                  <text x={CHART_W - PAD_X} y={CHART_H - 3} fill="#7d96a2" fontSize="9" textAnchor="end">{metrics.lastLabel}</text>
-                ) : null}
+                <text x={CHART_W - PAD_X} y={CHART_H - 3} fill="#7d96a2" fontSize="9" textAnchor="end">{metrics.lastLabel}</text>
               </>
             )}
           </svg>

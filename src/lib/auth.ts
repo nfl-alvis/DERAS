@@ -28,22 +28,30 @@ export function getAuthMode(): "supabase" | "key" | "demo-open" {
 type SessionScope = "officer" | "admin";
 
 async function resolveSessionSecret(scope: SessionScope = "officer"): Promise<Buffer | null> {
+  const dedicatedAdminSecret = process.env.ADMIN_SESSION_SECRET?.trim();
+  const officerSessionSecret = process.env.OFFICER_SESSION_SECRET?.trim();
+  const adminKey = process.env.ADMIN_API_KEY?.trim();
+  const officerKey = process.env.OFFICER_API_KEY?.trim();
+  const serviceRole = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+
+  // Never allow OFFICER_API_KEY alone to sign admin-scope cookies.
   const envSecret =
-    process.env.OFFICER_SESSION_SECRET?.trim() ||
-    process.env.ADMIN_API_KEY?.trim() ||
-    process.env.OFFICER_API_KEY?.trim();
+    scope === "admin"
+      ? dedicatedAdminSecret || officerSessionSecret || adminKey
+      : officerSessionSecret || officerKey || adminKey;
+
   let baseSecret: string | null = null;
-  if (envSecret && envSecret.length >= 8) {
+  const minLen = isProductionStrict() ? 16 : 8;
+  if (envSecret && envSecret.length >= minLen) {
     baseSecret = envSecret;
   } else if (isProductionStrict()) {
-    const serviceRole = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
     baseSecret = serviceRole && serviceRole.length >= 20 ? serviceRole : null;
   } else {
     const repo = getRepository();
     if (repo instanceof LocalRepository) {
       baseSecret = await repo.getOrCreateSessionSecret();
     } else {
-      baseSecret = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || null;
+      baseSecret = serviceRole || null;
     }
   }
   if (!baseSecret) return null;
@@ -57,7 +65,11 @@ function parseCookieHeader(header: string | null, name: string): string | null {
     if (eq < 0) continue;
     const key = part.slice(0, eq).trim();
     if (key === name) {
-      return decodeURIComponent(part.slice(eq + 1).trim());
+      try {
+        return decodeURIComponent(part.slice(eq + 1).trim());
+      } catch {
+        return null;
+      }
     }
   }
   return null;
@@ -187,7 +199,18 @@ async function validateActiveCookieSession(
       return null;
     }
   }
-  return session;
+  if (session.provider === "admin-key") {
+    return process.env.ADMIN_API_KEY?.trim() ? session : null;
+  }
+  if (session.provider === "officer-key") {
+    if (requireAdminRole) return null;
+    return process.env.OFFICER_API_KEY?.trim() ? session : null;
+  }
+  if (session.provider === "demo") {
+    if (isProductionStrict() || validSupabaseEnvironment()) return null;
+    return session;
+  }
+  return null;
 }
 
 export interface AuthLookup {
@@ -331,7 +354,8 @@ export async function requireAdmin(
     return { ok: true, session };
   }
 
-  // If authenticated as an active petugas only, explicitly return 403 Forbidden
+  // If authenticated as an active petugas only, explicitly return 403 Forbidden;
+  // if the petugas cookie was revoked/deactivated, return 401 (never fall through to demo-admin).
   const officerCookie = await verifyOfficerSessionToken(
     parseCookieHeader(request.headers.get("cookie"), OFFICER_COOKIE_NAME),
     "officer",
@@ -347,6 +371,13 @@ export async function requireAdmin(
         ),
       };
     }
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Sesi petugas sudah tidak aktif. Silakan masuk sebagai admin." },
+        { status: 401, headers: { "cache-control": "no-store, max-age=0" } },
+      ),
+    };
   }
 
   const hasAdminKey = Boolean(process.env.ADMIN_API_KEY?.trim());

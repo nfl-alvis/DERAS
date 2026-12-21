@@ -12,18 +12,15 @@ export const dynamic = "force-dynamic";
 function authorizeCronRequest(request: Request): { ok: true } | { ok: false; status: 401 | 503; error: string } {
   const cronSecret = process.env.CRON_SECRET?.trim();
   const adminKey = process.env.ADMIN_API_KEY?.trim();
-  const officerKey = process.env.OFFICER_API_KEY?.trim();
 
   const authHeader = request.headers.get("authorization");
   const bearer = authHeader?.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
   const providedAdmin = request.headers.get("x-admin-key")?.trim() || "";
-  const providedOfficer = request.headers.get("x-officer-key")?.trim() || "";
 
   if (cronSecret && bearer && safeSecretEqual(bearer, cronSecret)) return { ok: true };
   if (adminKey && providedAdmin && safeSecretEqual(providedAdmin, adminKey)) return { ok: true };
-  if (officerKey && providedOfficer && safeSecretEqual(providedOfficer, officerKey)) return { ok: true };
 
-  if (!cronSecret && !adminKey && !officerKey) {
+  if (!cronSecret && !adminKey) {
     if (isProductionStrict()) {
       return {
         ok: false,

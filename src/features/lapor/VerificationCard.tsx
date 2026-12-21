@@ -11,8 +11,12 @@ type VerificationCardProps = {
 
 export function VerificationCard({ result, onReset, onEdit, onHistory }: VerificationCardProps) {
   const { verification, report } = result;
-  const rejected = !result.ok || !verification.is_valid || result.report?.verification_status === "rejected";
-  const needsReview = !rejected && report?.verification_status !== "verified";
+  const rejected = report?.verification_status === "rejected" || (!report && !result.ok);
+  const needsReview =
+    !rejected &&
+    (report?.verification_status === "review_required" ||
+      report?.verification_status === "menunggu_verifikasi" ||
+      report?.verification_status !== "verified");
   const Icon = rejected ? XCircle : needsReview ? ShieldAlert : CheckCircle2;
   const title = rejected ? "Foto belum dapat diverifikasi" : needsReview ? "Laporan perlu ditinjau" : "Laporan berhasil dikirim";
   const issue = verification.issue_type ? issueLabels[verification.issue_type] : "Belum ditentukan";

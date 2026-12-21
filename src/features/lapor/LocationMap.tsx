@@ -207,6 +207,7 @@ export default function LocationMap({
               errorCountRef.current += 1;
               if (basemap !== "street" && errorCountRef.current >= 3) {
                 errorCountRef.current = 0;
+                setTileError(false);
                 setBasemap("street");
               } else {
                 setTileError(true);

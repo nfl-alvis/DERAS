@@ -61,7 +61,11 @@ export default function RadarDashboard() {
   }, [allKelurahan.length]);
   const effectiveSelectedZoneId = zones.some((zone) => zone.id === selectedZoneId) ? selectedZoneId : orderedZones[0]?.id ?? null;
   const selectedZone = zones.find((zone) => zone.id === effectiveSelectedZoneId);
-  const selectedReportZone = selectedReport?.zone_id ? zones.find((zone) => zone.id === selectedReport.zone_id) : undefined;
+  const activeSelectedReport = useMemo(() => {
+    if (!selectedReport) return null;
+    return reports.find((item) => item.id === selectedReport.id) ?? selectedReport;
+  }, [reports, selectedReport]);
+  const selectedReportZone = activeSelectedReport?.zone_id ? zones.find((zone) => zone.id === activeSelectedReport.zone_id) : undefined;
   const criticalCount = zones.filter((zone) => zone.status === "siaga").length;
   const warningCount = zones.filter((zone) => zone.status === "waspada").length;
   const safeCount = zones.filter((zone) => zone.status === "aman").length;
@@ -310,9 +314,9 @@ export default function RadarDashboard() {
         <p>Informasi untuk respons awal. Selalu konfirmasi kondisi lapangan sebelum bertindak.</p>
       </footer>
 
-      {selectedReport && (
+      {activeSelectedReport && (
         <ReportDetail
-          report={selectedReport}
+          report={activeSelectedReport}
           zone={selectedReportZone}
           onClose={closeReport}
           onAuthRequired={officer.openModal}

@@ -4,6 +4,7 @@ import { formatDateTime, issueLabels, reportStatusLabels, severityLabels } from 
 
 type HistoryViewProps = {
   reports: Report[];
+  pendingReports?: Report[];
   storedCount: number;
   loading: boolean;
   error: string | null;
@@ -29,21 +30,24 @@ function verificationLabel(report: Report) {
   }
 }
 
-export function HistoryView({ reports, storedCount, loading, error, online, onRefresh, onReport }: HistoryViewProps) {
+export function HistoryView({ reports, pendingReports = [], storedCount, loading, error, online, onRefresh, onReport }: HistoryViewProps) {
+  const combined = [...pendingReports, ...reports].sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+  );
   return (
     <div className="lapor-history lapor-view-enter">
       <div className="lapor-history-toolbar">
-        <p><strong>{reports.length}</strong> laporan dari perangkat ini</p>
+        <p><strong>{combined.length}</strong> laporan dari perangkat ini</p>
         <button type="button" onClick={onRefresh} disabled={loading || !online}><RefreshCw className={loading ? "lapor-spin" : ""} size={17} /> Perbarui</button>
       </div>
       {!online ? <div className="lapor-history-notice"><AlertCircle size={19} /><p>Kamu sedang offline. Riwayat tidak dapat diperbarui dan laporan baru tidak dikirim otomatis.</p></div> : null}
       {error ? <div className="lapor-inline-error" role="alert"><AlertCircle size={22} /><div><strong>Riwayat belum dapat diperbarui</strong><p>{error}</p></div><button type="button" onClick={onRefresh} disabled={!online}>Coba lagi</button></div> : null}
 
-      {loading && reports.length === 0 ? (
-        <div className="lapor-loading-state" role="status"><FileClock size={25} /><LoaderCircle className="lapor-spin" size={20} /><span>Mengambil status laporanmu…</span></div>
-      ) : reports.length > 0 ? (
+      {loading && combined.length === 0 ? (
+        <div className="lapor-loading-state" role="status"><FileClock size={25} /><LoaderCircle className="lapor-spin" size={20} /><span>Mengambil status laporanmu...</span></div>
+      ) : combined.length > 0 ? (
         <div className="lapor-history-list">
-          {reports.map((report) => (
+          {combined.map((report) => (
             <article className="lapor-history-card" key={report.id}>
               <div className="lapor-history-heading">
                 <span className={`lapor-verification-chip lapor-verification-${report.verification_status}`}><StatusIcon report={report} /> {verificationLabel(report)}</span>

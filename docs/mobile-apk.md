@@ -52,7 +52,7 @@ Jika perangkat target meminta izin `CAMERA` runtime untuk `capture="environment"
 
 ## Checklist Pengujian Perangkat
 
-- kamera belakang, galeri, drag-and-drop desktop, file >5 MB, dan format tidak didukung;
+- kamera belakang, galeri, drag-and-drop desktop, file >4 MB, dan format tidak didukung;
 - GPS izin diterima/ditolak/timeout, akurasi buruk, dan koreksi pin manual;
 - kirim sukses, ditolak AI, `review_required`, duplikat `409`, timeout, dan simpan draf offline;
 - riwayat setelah reload dan setelah storage browser dihapus;

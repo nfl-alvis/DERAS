@@ -1,7 +1,7 @@
 "use client";
 
 import { Component, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Environment } from "@react-three/drei";
+import { Environment, Lightformer } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { CinematicCamera, type SceneProps } from "./scene-camera";
@@ -352,8 +352,8 @@ function ConcreteCulvert({ textures, anisotropy }: { textures: DrainageTextureLi
         ))}
       </group>
 
-      {/* Top culvert slab under street deck */}
-      <mesh castShadow receiveShadow position={[0, 3.6, 0.3]} material={materials.headwall}>
+      {/* Top culvert slab under street deck (normalized [0,1] UVs -> use rib repeat instead of world-meter headwall) */}
+      <mesh castShadow receiveShadow position={[0, 3.6, 0.3]} material={materials.rib}>
         <boxGeometry args={[11.6, 0.34, 11.4]} />
       </mesh>
     </group>
@@ -362,11 +362,9 @@ function ConcreteCulvert({ textures, anisotropy }: { textures: DrainageTextureLi
 
 /** Subtle floating ultrasonic/citizen-report beacon marker anchored gently near the waterline. */
 function ReportMarker() {
-  const light = useRef<THREE.PointLight>(null);
   const ring = useRef<THREE.Mesh>(null);
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
-    if (light.current) light.current.intensity = 1.65 + Math.sin(t * 2.1) * 0.42;
     if (ring.current) {
       const pulse = 1 + ((t * 0.55) % 1) * 0.85;
       ring.current.scale.set(pulse, pulse, 1);
@@ -376,7 +374,6 @@ function ReportMarker() {
   });
   return (
     <group position={[-1.45, DRAINAGE.waterY + 0.06, 3.4]}>
-      <pointLight ref={light} color={MATERIAL.ember} intensity={1.7} distance={4.2} decay={2} />
       <mesh position={[0, 0.05, 0]}>
         <cylinderGeometry args={[0.14, 0.16, 0.1, 20]} />
         <meshStandardMaterial color="#1f2d30" metalness={0.78} roughness={0.34} />
@@ -390,7 +387,7 @@ function ReportMarker() {
           roughness={0.22}
         />
       </mesh>
-      <mesh ref={ring} position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh ref={ring} position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
         <ringGeometry args={[0.2, 0.24, 48]} />
         <meshBasicMaterial color={MATERIAL.ember} transparent opacity={0.45} depthWrite={false} />
       </mesh>
@@ -443,14 +440,22 @@ export function CinematicModel({ progress, reducedMotion, onFirstFrame }: SceneP
       <fogExp2 attach="fog" args={[lighting.fogColor, lighting.fogDensity]} />
       <EnvironmentBoundary>
         <Suspense fallback={null}>
-          <Environment
-            files="/hdri/approaching_storm_1k.hdr"
-            background={lighting.showHdriBackground}
-            backgroundBlurriness={0.035}
-            environmentIntensity={lighting.envIntensity}
-            resolution={256}
-            frames={1}
-          />
+          {lighting.period === "malam" ? (
+            <Environment environmentIntensity={lighting.envIntensity} resolution={64} frames={1}>
+              <Lightformer intensity={1.1} color="#4d739c" position={[0, 8, -10]} scale={[18, 6, 1]} />
+              <Lightformer intensity={0.7} color="#e5a94c" position={[0, 2, -16]} scale={[8, 4, 1]} />
+              <Lightformer intensity={0.45} color="#284158" position={[0, 5, 12]} scale={[14, 6, 1]} />
+            </Environment>
+          ) : (
+            <Environment
+              files="/hdri/approaching_storm_1k.hdr"
+              background={lighting.showHdriBackground}
+              backgroundBlurriness={lighting.showHdriBackground ? 0.035 : 0}
+              environmentIntensity={lighting.envIntensity}
+              resolution={256}
+              frames={1}
+            />
+          )}
         </Suspense>
       </EnvironmentBoundary>
 

@@ -111,7 +111,7 @@ function VolumetricShafts({ lighting }: { lighting: WibLightingPreset }) {
 }
 
 /** GPU-animated falling rain streaks at both open portals (outside camera lens path). */
-function StormRain() {
+function StormRain({ lighting }: { lighting: WibLightingPreset }) {
   const rainRef = useRef<THREE.LineSegments>(null);
   const geometry = useMemo(() => {
     const rand = seededRandom(9091);
@@ -128,16 +128,16 @@ function StormRain() {
       positions[i6] = x;
       positions[i6 + 1] = y;
       positions[i6 + 2] = z;
-      positions[i6 + 3] = x + 0.045;
-      positions[i6 + 4] = y + len;
+      positions[i6 + 3] = x;
+      positions[i6 + 4] = y;
       positions[i6 + 5] = z;
 
       seeds[i6] = speed;
       seeds[i6 + 1] = phase;
-      seeds[i6 + 2] = 0;
+      seeds[i6 + 2] = len;
       seeds[i6 + 3] = speed;
       seeds[i6 + 4] = phase;
-      seeds[i6 + 5] = 0;
+      seeds[i6 + 5] = len;
 
       ends[i2] = 0;
       ends[i2 + 1] = 1;
@@ -163,47 +163,52 @@ function StormRain() {
     return geo;
   }, []);
 
-  const material = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        uniforms: {
-          uTime: { value: 0 },
-          uColor: { value: new THREE.Color("#cbe0e8") },
-        },
-        vertexShader: /* glsl */ `
-          attribute vec3 aSeed;
-          attribute float aEnd;
-          uniform float uTime;
-          varying float vAlpha;
-          void main() {
-            vec3 p = position;
-            float speed = aSeed.x;
-            float phase = aSeed.y;
-            float span = 10.5;
-            float fall = mod(phase * span + uTime * speed, span);
-            p.y = 8.4 - fall;
-            if (aEnd > 0.5) {
-              p.y += 0.42;
-              p.x += 0.055;
-            }
-            float topFade = smoothstep(8.4, 7.0, p.y);
-            float bottomFade = smoothstep(-1.55, -0.7, p.y);
-            vAlpha = topFade * bottomFade * mix(0.32, 0.08, aEnd);
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  const material = useMemo(() => {
+    const isNight = lighting.period === "malam";
+    const isDusk = lighting.period === "sore";
+    return new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uColor: { value: new THREE.Color(isNight ? "#4f6d88" : isDusk ? "#a88d8f" : "#cbe0e8") },
+        uAlphaScale: { value: isNight ? 0.42 : isDusk ? 0.68 : 1.0 },
+      },
+      vertexShader: /* glsl */ `
+        attribute vec3 aSeed;
+        attribute float aEnd;
+        uniform float uTime;
+        uniform float uAlphaScale;
+        varying float vAlpha;
+        void main() {
+          vec3 p = position;
+          float speed = aSeed.x;
+          float phase = aSeed.y;
+          float dropLen = aSeed.z;
+          float span = 10.5;
+          float fall = mod(phase * span + uTime * speed, span);
+          p.y = 8.4 - fall;
+          if (aEnd > 0.5) {
+            p.y += dropLen;
+            p.x += 0.055;
           }
-        `,
-        fragmentShader: /* glsl */ `
-          uniform vec3 uColor;
-          varying float vAlpha;
-          void main() {
-            gl_FragColor = vec4(uColor, vAlpha);
-          }
-        `,
-      }),
-    [],
-  );
+          vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+          float distFade = smoothstep(38.0, 12.0, -mvPosition.z);
+          float topFade = smoothstep(8.4, 7.0, p.y);
+          float bottomFade = smoothstep(-1.55, -0.7, p.y);
+          vAlpha = topFade * bottomFade * distFade * uAlphaScale * mix(0.32, 0.08, aEnd);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        varying float vAlpha;
+        void main() {
+          gl_FragColor = vec4(uColor, vAlpha);
+        }
+      `,
+    });
+  }, [lighting.period]);
 
   useEffect(
     () => () => {
@@ -222,7 +227,7 @@ function StormRain() {
 }
 
 /** Fine suspended moisture / drizzle motes illuminated inside the tunnel. */
-function TunnelMotes() {
+function TunnelMotes({ lighting }: { lighting: WibLightingPreset }) {
   const pointsRef = useRef<THREE.Points>(null);
   const geometry = useMemo(() => {
     const rand = seededRandom(4242);
@@ -241,46 +246,47 @@ function TunnelMotes() {
     return geo;
   }, []);
 
-  const material = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        uniforms: {
-          uTime: { value: 0 },
-          uColor: { value: new THREE.Color("#b5d5dc") },
-        },
-        vertexShader: /* glsl */ `
-          attribute float aPhase;
-          uniform float uTime;
-          varying float vAlpha;
-          void main() {
-            vec3 p = position;
-            p.z += mod(uTime * 0.14 + aPhase, 18.0) - 9.0;
-            p.z = clamp(p.z, -12.5, 6.2);
-            p.y += sin(uTime * 0.65 + aPhase) * 0.18;
-            p.x += cos(uTime * 0.45 + aPhase * 1.4) * 0.12;
-            vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
-            float dist = max(1.0, -mvPosition.z);
-            gl_PointSize = clamp(24.0 / dist, 1.5, 5.5);
-            vAlpha = (0.14 + 0.1 * sin(uTime * 1.5 + aPhase)) * smoothstep(2.0, 6.0, dist);
-            gl_Position = projectionMatrix * mvPosition;
-          }
-        `,
-        fragmentShader: /* glsl */ `
-          uniform vec3 uColor;
-          varying float vAlpha;
-          void main() {
-            float d = length(gl_PointCoord - 0.5);
-            if (d > 0.5) discard;
-            float glow = pow(1.0 - d * 2.0, 2.0);
-            gl_FragColor = vec4(uColor, glow * vAlpha);
-          }
-        `,
-      }),
-    [],
-  );
+  const material = useMemo(() => {
+    const isNight = lighting.period === "malam";
+    const isDusk = lighting.period === "sore";
+    return new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uColor: { value: new THREE.Color(isNight ? "#4b6b88" : isDusk ? "#c2948a" : "#b5d5dc") },
+        uAlphaScale: { value: isNight ? 0.36 : isDusk ? 0.65 : 1.0 },
+      },
+      vertexShader: /* glsl */ `
+        attribute float aPhase;
+        uniform float uTime;
+        uniform float uAlphaScale;
+        varying float vAlpha;
+        void main() {
+          vec3 p = position;
+          p.z = mod(p.z + 12.5 + uTime * 0.14 + aPhase * 0.3, 18.7) - 12.5;
+          p.y += sin(uTime * 0.65 + aPhase) * 0.18;
+          p.x += cos(uTime * 0.45 + aPhase * 1.4) * 0.12;
+          vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+          float dist = max(1.0, -mvPosition.z);
+          gl_PointSize = clamp(24.0 / dist, 1.5, 5.5);
+          vAlpha = (0.14 + 0.1 * sin(uTime * 1.5 + aPhase)) * smoothstep(2.0, 6.0, dist) * uAlphaScale;
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        varying float vAlpha;
+        void main() {
+          float d = length(gl_PointCoord - 0.5);
+          if (d > 0.5) discard;
+          float glow = pow(1.0 - d * 2.0, 2.0);
+          gl_FragColor = vec4(uColor, glow * vAlpha);
+        }
+      `,
+    });
+  }, [lighting.period]);
 
   useEffect(
     () => () => {
@@ -364,37 +370,41 @@ function RiverMist({ lighting }: { lighting: WibLightingPreset }) {
 }
 
 /** Subtle vertical water trickle ribbons dripping from side outfall pipes. */
-function OutfallTrickles() {
+function OutfallTrickles({ lighting }: { lighting: WibLightingPreset }) {
   const groupRef = useRef<THREE.Group>(null);
-  const mat = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        uniforms: {
-          uTime: { value: 0 },
-        },
-        vertexShader: /* glsl */ `
-          varying vec2 vUv;
-          void main() {
-            vUv = uv;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-          }
-        `,
-        fragmentShader: /* glsl */ `
-          uniform float uTime;
-          varying vec2 vUv;
-          void main() {
-            float flow = sin(vUv.y * 28.0 + uTime * 9.5) * 0.5 + 0.5;
-            float flow2 = sin(vUv.y * 46.0 + uTime * 14.0 + vUv.x * 12.0) * 0.5 + 0.5;
-            float edge = sin(vUv.x * 3.14159);
-            float alpha = edge * (0.28 + 0.34 * flow * flow2) * smoothstep(0.0, 0.12, vUv.y);
-            gl_FragColor = vec4(0.76, 0.87, 0.90, alpha);
-          }
-        `,
-      }),
-    [],
-  );
+  const mat = useMemo(() => {
+    const isNight = lighting.period === "malam";
+    const isDusk = lighting.period === "sore";
+    return new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uColor: { value: new THREE.Color(isNight ? "#2a4152" : isDusk ? "#8c7d7c" : "#c2dde6") },
+        uAlphaScale: { value: isNight ? 0.34 : isDusk ? 0.62 : 1.0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uColor;
+        uniform float uAlphaScale;
+        varying vec2 vUv;
+        void main() {
+          float flow = sin(vUv.y * 28.0 + uTime * 9.5) * 0.5 + 0.5;
+          float flow2 = sin(vUv.y * 46.0 + uTime * 14.0 + vUv.x * 12.0) * 0.5 + 0.5;
+          float edge = sin(vUv.x * 3.14159);
+          float alpha = edge * (0.28 + 0.34 * flow * flow2) * smoothstep(0.0, 0.12, vUv.y) * uAlphaScale;
+          gl_FragColor = vec4(uColor, alpha);
+        }
+      `,
+    });
+  }, [lighting.period]);
 
   useEffect(() => () => mat.dispose(), [mat]);
   useFrame(({ clock }) => {
@@ -429,10 +439,10 @@ export function DrainageAtmosphere({ lighting }: { lighting: WibLightingPreset }
   return (
     <>
       <VolumetricShafts lighting={lighting} />
-      <StormRain />
-      <TunnelMotes />
+      <StormRain lighting={lighting} />
+      <TunnelMotes lighting={lighting} />
       <RiverMist lighting={lighting} />
-      <OutfallTrickles />
+      <OutfallTrickles lighting={lighting} />
     </>
   );
 }

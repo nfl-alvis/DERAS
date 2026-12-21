@@ -113,7 +113,8 @@ export function OfficerLoginModal({ authMode, keyRequired, hasLocalAccounts = fa
     const previousFocus = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    closeRef.current?.focus();
+    const firstInput = dialogRef.current?.querySelector<HTMLElement>("input:not([disabled])");
+    (firstInput ?? closeRef.current)?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopImmediatePropagation();
@@ -184,16 +185,16 @@ export function OfficerLoginModal({ authMode, keyRequired, hasLocalAccounts = fa
         <form className={styles.authForm} onSubmit={handleSubmit}>
           <div className={styles.authTabs} role="tablist" aria-label="Metode masuk petugas">
             {authMode === "supabase" ? (
-              <button type="button" role="tab" aria-selected={tab === "supabase"} className={tab === "supabase" ? styles.authTabActive : styles.authTab} onClick={() => setTab("supabase")}>
+              <button type="button" role="tab" aria-selected={tab === "supabase"} className={tab === "supabase" ? styles.authTabActive : styles.authTab} onClick={() => { setError(null); setTab("supabase"); }}>
                 Akun Supabase
               </button>
             ) : (
-              <button type="button" role="tab" aria-selected={tab === "local-account"} className={tab === "local-account" ? styles.authTabActive : styles.authTab} onClick={() => setTab("local-account")}>
+              <button type="button" role="tab" aria-selected={tab === "local-account"} className={tab === "local-account" ? styles.authTabActive : styles.authTab} onClick={() => { setError(null); setTab("local-account"); }}>
                 Akun Petugas
               </button>
             )}
             {(keyRequired || authMode !== "supabase") && (
-              <button type="button" role="tab" aria-selected={tab === "key"} className={tab === "key" ? styles.authTabActive : styles.authTab} onClick={() => setTab("key")}>
+              <button type="button" role="tab" aria-selected={tab === "key"} className={tab === "key" ? styles.authTabActive : styles.authTab} onClick={() => { setError(null); setTab("key"); }}>
                 {keyRequired ? "Kunci Petugas" : "Mode Demo"}
               </button>
             )}

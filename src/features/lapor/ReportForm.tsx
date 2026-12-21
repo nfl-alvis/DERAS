@@ -24,7 +24,7 @@ import {
   type GeoFeature,
   type KelurahanProperties,
 } from "@/lib/malang-boundaries";
-import type { ReportResponse } from "@/types/deras";
+import type { Report, ReportResponse } from "@/types/deras";
 import { ApiRequestError, submitReport } from "./api";
 import { formatCoordinate, formatFileSize } from "./format";
 import { compressReportImage } from "./image-compress";
@@ -39,7 +39,7 @@ type ReportFormProps = {
   geolocation: ReturnType<typeof useGeolocation>;
   online: boolean;
   initialDraft?: OfflineReportDraft | null;
-  onSaved: (id: string) => void;
+  onSaved: (id: string, report?: Report) => void;
   onDraftSubmitted?: (draftId: string) => void | Promise<void>;
   onDraftSaved?: () => void;
   onResetForm: () => void;
@@ -110,7 +110,7 @@ export function ReportForm({
   }, [coordinates, kelurahanFeatures]);
 
   useEffect(() => {
-    if (!photo) return;
+    if (!photo || result) return;
     const img = previewImgRef.current;
     if (!img) return;
     const objectUrl = URL.createObjectURL(photo);
@@ -119,7 +119,7 @@ export function ReportForm({
       img.removeAttribute("src");
       URL.revokeObjectURL(objectUrl);
     };
-  }, [photo]);
+  }, [photo, result]);
 
   useEffect(() => {
     if (result) {
@@ -129,6 +129,12 @@ export function ReportForm({
       });
     }
   }, [result]);
+
+  const isAllowedImage = (f: File) => {
+    if (ALLOWED_TYPES.includes(f.type)) return true;
+    if (!f.type && /\.(jpe?g|png|webp)$/i.test(f.name)) return true;
+    return false;
+  };
 
   const errors = useMemo(() => {
     const next: Partial<Record<FieldName, string>> = {};
@@ -152,7 +158,7 @@ export function ReportForm({
     setCompressionNote(null);
     setResult(null);
     if (!file) return;
-    if (!ALLOWED_TYPES.includes(file.type)) {
+    if (!isAllowedImage(file)) {
       if (cameraInput.current) cameraInput.current.value = "";
       if (galleryInput.current) galleryInput.current.value = "";
       setPhoto(null);
@@ -255,8 +261,8 @@ export function ReportForm({
         onProgress: setUploadProgress,
         onVerifying: () => setSubmitPhase("verifying"),
       });
-      if (response.report?.id) {
-        onSaved(response.report.id);
+      if (response.report?.id && response.report.verification_status !== "rejected") {
+        onSaved(response.report.id, response.report);
         if (initialDraft?.id) await onDraftSubmitted?.(initialDraft.id);
       }
       setResult(response);
@@ -344,7 +350,7 @@ export function ReportForm({
       >
         <div className="lapor-field-header">
           <h2 id="foto-heading">Foto kondisi saat ini</h2>
-          {photo ? <span className="lapor-done-badge"><Check size={13} aria-label="Siap" /></span> : null}
+          {photo ? <span className="lapor-done-badge"><Check size={13} aria-label="Siap" /></span> : <span className="lapor-format-hint">JPEG/PNG/WebP · maks. 4 MB</span>}
         </div>
 
         {photo ? (

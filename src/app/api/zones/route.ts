@@ -2,6 +2,7 @@ import { z } from "zod";
 import { json, serverError } from "@/lib/api";
 import { requireOfficer } from "@/lib/auth";
 import { getRepository } from "@/lib/repository";
+import { autoDeliverAfterMutation, captureTelegramAlertBaseline } from "@/lib/telegram";
 import type { CreateZoneResponse } from "@/types/deras";
 
 export const runtime = "nodejs";
@@ -19,8 +20,7 @@ const zoneSchema = z.object({
 
 export async function GET(): Promise<Response> {
   try {
-    const snapshot = await getRepository().snapshot();
-    return json(snapshot.zones);
+    return json(await getRepository().listZones());
   } catch (error) {
     return serverError(error);
   }
@@ -37,6 +37,7 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const repository = getRepository();
+    const alertBaseline = await captureTelegramAlertBaseline(repository);
     const zone = await repository.createZone(parsed.data);
     await repository.appendAuditLog({
       actor_id: auth.session.sub,
@@ -47,6 +48,7 @@ export async function POST(request: Request): Promise<Response> {
       summary: `Menambahkan zona ${zone.name} (${zone.adm4_code}).`,
     });
     const snapshot = await repository.snapshot();
+    await autoDeliverAfterMutation(repository, alertBaseline, async () => snapshot.alerts);
     const response: CreateZoneResponse = {
       ok: true,
       zone,
