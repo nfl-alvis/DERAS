@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import L, { type LatLngBoundsExpression } from "leaflet";
-import { Circle, MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents, ZoomControl } from "react-leaflet";
+import { Circle, MapContainer, Marker, TileLayer, useMap, useMapEvents, ZoomControl } from "react-leaflet";
 import { LocateFixed } from "lucide-react";
-import { RISK_COLORS, type ZoneSnapshot } from "@/types/deras";
+import { MalangRegionLayer } from "@/components/malang-region-layer";
+import { type ZoneSnapshot } from "@/types/deras";
 import type { Coordinates } from "./use-geolocation";
 import { DEFAULT_CENTER } from "./format";
 import { isValidCoordinates } from "./use-geolocation";
@@ -203,31 +204,14 @@ export default function LocationMap({
           maxZoom={activeLayer.maxZoom}
         />
 
-        {zones.map((zone) => {
-          const isNearest = zone.id === nearestZoneId;
-          const color = RISK_COLORS[zone.status];
-          return (
-            <Circle
-              key={zone.id}
-              center={[zone.lat, zone.lng]}
-              radius={zone.radius_meters || 1000}
-              pathOptions={{
-                color,
-                fillColor: color,
-                fillOpacity: isNearest ? 0.18 : 0.08,
-                weight: isNearest ? 2 : 1,
-                dashArray: isNearest ? undefined : "4 4",
-              }}
-              eventHandlers={{
-                click: (event) => onChange(event.latlng.lat, event.latlng.lng),
-              }}
-            >
-              <Tooltip direction="top" opacity={0.92}>
-                {zone.name} · {zone.status.toUpperCase()} ({zone.risk_score})
-              </Tooltip>
-            </Circle>
-          );
-        })}
+        <MalangRegionLayer
+          zones={zones}
+          selectedZoneId={nearestZoneId}
+          basemap={fallbackStreet ? "street" : basemap}
+          onSelectZone={(_zoneId, latlng) => onChange(latlng.lat, latlng.lng)}
+          onClickUnmonitored={(latlng) => onChange(latlng.lat, latlng.lng)}
+          showLabels
+        />
 
         <MapClickHandler onChange={onChange} />
         <PositionController coordinates={coordinates} zones={zones} />

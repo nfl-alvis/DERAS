@@ -9,6 +9,8 @@ import { localFallbackVerification, parseGeminiVerification } from "../src/lib/v
 import { MAX_REPORT_IMAGE_BYTES, validateImage } from "../src/lib/validation";
 import { clearWeatherCacheForTest, getBmkgWeather, selectNextThreeHourForecast } from "../src/lib/weather";
 import { defaultLocalDataDirectory, LocalRepository } from "../src/lib/repository/local";
+import { matchZoneForFeature, type GeoFeatureCollection, type KecamatanProperties, type KelurahanProperties } from "../src/lib/malang-boundaries";
+import { createDemoState } from "../src/lib/demo-data";
 import { normalizeSupabaseReportRow } from "../src/lib/repository/supabase";
 import { checkRateLimit, checkRateLimitAsync, checkReportRateLimit, resetRateLimitsForTest } from "../src/lib/rate-limit";
 import { createOfficerSessionToken, isAllowedOfficerEmail, isSameOriginRequest, requireAdmin, OFFICER_COOKIE_NAME, verifyOfficerSessionToken } from "../src/lib/auth";
@@ -842,4 +844,25 @@ test("defaultLocalDataDirectory uses os.tmpdir on Vercel serverless when DERAS_D
     if (prevVercel === undefined) delete process.env.VERCEL;
     else process.env.VERCEL = prevVercel;
   }
+});
+
+test("malang boundary GeoJSON contains all 57 kelurahan, 5 kecamatan, and matches all 6 DERAS zones", async () => {
+  const kel = JSON.parse(
+    await readFile(path.join(process.cwd(), "public/geo/malang-kelurahan.geojson"), "utf8"),
+  ) as GeoFeatureCollection<KelurahanProperties>;
+  const kec = JSON.parse(
+    await readFile(path.join(process.cwd(), "public/geo/malang-kecamatan.geojson"), "utf8"),
+  ) as GeoFeatureCollection<KecamatanProperties>;
+
+  assert.equal(kel.features.length, 57);
+  assert.equal(kec.features.length, 5);
+
+  const demoSnapshots = createDemoState().zones;
+
+  const matchedIds = new Set(
+    kel.features
+      .map((f) => matchZoneForFeature(f.properties, demoSnapshots)?.id)
+      .filter((id): id is string => Boolean(id)),
+  );
+  assert.equal(matchedIds.size, 6);
 });

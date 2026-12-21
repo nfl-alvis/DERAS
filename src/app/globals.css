@@ -50,3 +50,89 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   .quick-launch { top: auto; bottom: 8px; }
   .quick-launch a { padding: 6px 10px; font-size: 11px; }
 }
+
+/* Shared Kota Malang choropleth boundary labels & tooltips */
+.deras-region-label-wrap {
+  border: 0 !important;
+  background: transparent !important;
+  pointer-events: none !important;
+}
+.deras-region-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-family: var(--font-work-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  transform: translate(-50%, -50%);
+  position: relative;
+  left: 50%;
+  top: 50%;
+  pointer-events: none;
+}
+.deras-region-label em {
+  font-style: normal;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.deras-region-label--dark {
+  background: rgb(11 16 18 / 82%);
+  border: 1px solid rgb(255 255 255 / 16%);
+  color: #f2f0eb;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
+}
+.deras-region-label--light {
+  background: rgb(255 255 255 / 88%);
+  border: 1px solid rgb(15 23 42 / 22%);
+  color: #0f172a;
+}
+.deras-region-label--selected {
+  border-color: #f8fafc;
+  box-shadow: 0 0 0 1px rgb(248 250 252 / 40%);
+}
+.deras-district-label {
+  display: block;
+  text-align: center;
+  white-space: nowrap;
+  font-family: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgb(226 236 240 / 42%);
+  text-shadow: 0 1px 3px rgb(0 0 0 / 85%);
+  pointer-events: none;
+}
+.deras-district-label--light {
+  color: rgb(15 23 42 / 45%);
+  text-shadow: 0 1px 2px rgb(255 255 255 / 85%);
+}
+.deras-geo-tooltip-wrap {
+  background: rgb(11 16 18 / 92%) !important;
+  border: 1px solid rgb(255 255 255 / 20%) !important;
+  border-radius: 3px !important;
+  box-shadow: 0 10px 26px rgb(0 0 0 / 45%) !important;
+  color: #f2f0eb !important;
+  padding: 6px 9px !important;
+}
+.deras-geo-tooltip-wrap::before {
+  display: none !important;
+}
+.deras-geo-tip strong {
+  display: block;
+  font-family: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 650;
+  color: #f2f0eb;
+}
+.deras-geo-tip span {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  color: #b7c4c8;
+  font-variant-numeric: tabular-nums;
+}

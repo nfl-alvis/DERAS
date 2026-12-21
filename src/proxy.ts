@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isAdminHost, resolveAdminSubdomainOrigin } from "@/lib/admin-host";
 
-const STATIC_OR_API_PREFIX = /^\/(api|_next|icons|textures|hdri|illustrations|seed)(\/|$)/;
+const STATIC_OR_API_PREFIX = /^\/(api|_next|icons|textures|hdri|geo|illustrations|seed)(\/|$)/;
 
 /**
  * Next.js 16 subdomain proxy:
@@ -57,5 +57,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.svg|.*\\.(?:png|jpg|jpeg|webp|hdr|svg|ico)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.svg|.*\\.(?:png|jpg|jpeg|webp|hdr|geojson|svg|ico)$).*)"],
 };

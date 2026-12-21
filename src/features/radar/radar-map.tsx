@@ -3,8 +3,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import L, { type LatLngBoundsExpression } from "leaflet";
-import { Circle, MapContainer, Marker, Popup, TileLayer, Tooltip, useMap, ZoomControl } from "react-leaflet";
+import { Circle, MapContainer, Marker, Popup, TileLayer, useMap, ZoomControl } from "react-leaflet";
 import { ArrowRight, CloudRain, LocateFixed, ShieldCheck } from "lucide-react";
+import { MalangRegionLayer } from "@/components/malang-region-layer";
 import { RISK_COLORS, type Report, type ZoneSnapshot } from "@/types/deras";
 import { issueLabel } from "./formatters";
 import styles from "./radar.module.css";
@@ -173,11 +174,32 @@ export default function RadarMap({ zones, reports, selectedZoneId, onSelectZone,
           }}
         />
         <FitZonesButton zones={zones} />
-        {zones.map((zone) => (
-          <Circle key={zone.id} center={[zone.lat, zone.lng]} radius={Math.max(zone.radius_meters, 150)} pathOptions={{ color: RISK_COLORS[zone.status], fillColor: RISK_COLORS[zone.status], fillOpacity: selectedZoneId === zone.id ? 0.22 : 0.11, opacity: selectedZoneId === zone.id ? 0.95 : 0.65, weight: selectedZoneId === zone.id ? 3 : 1.5, className: zone.status === "siaga" ? styles.siagaCircle : "" }} eventHandlers={{ click: () => onSelectZone(zone.id) }}>
-            <Tooltip direction="top" opacity={1} className={styles.zoneTooltip}><strong>{zone.name}</strong><span>Status {zone.status} · Skor {zone.risk_score} · {zone.radius_meters} m</span></Tooltip>
-          </Circle>
-        ))}
+        <MalangRegionLayer
+          zones={zones}
+          selectedZoneId={selectedZoneId}
+          basemap={basemap}
+          onSelectZone={(zoneId) => onSelectZone(zoneId)}
+          showLabels
+        />
+        {zones
+          .filter((zone) => zone.id === selectedZoneId)
+          .map((zone) => (
+            <Circle
+              key={`radius-${zone.id}`}
+              center={[zone.lat, zone.lng]}
+              radius={Math.max(zone.radius_meters, 150)}
+              interactive={false}
+              pathOptions={{
+                color: RISK_COLORS[zone.status],
+                fillColor: RISK_COLORS[zone.status],
+                fillOpacity: 0.05,
+                opacity: 0.72,
+                weight: 1.5,
+                dashArray: "5 5",
+                className: zone.status === "siaga" ? styles.siagaCircle : "",
+              }}
+            />
+          ))}
         {visibleReports.map((report) => (
           <Marker key={report.id} position={[report.lat, report.lng]} icon={reportIcons[report.severity ?? "ringan"]} keyboard title={`${issueLabel(report.issue_type)}: ${report.severity ?? "belum dinilai"}`} alt={`Laporan ${issueLabel(report.issue_type)}`} zIndexOffset={report.severity === "parah" ? 500 : 0}>
             <Popup className={styles.reportPopup} minWidth={300} maxWidth={340}>
@@ -197,8 +219,11 @@ export default function RadarMap({ zones, reports, selectedZoneId, onSelectZone,
       </MapContainer>
       {mapError && <div className={styles.tileNotice} role="status">Sebagian tile peta tidak dapat dimuat. Coba pindah layer atau periksa koneksi.</div>}
       <div className={styles.mapControlBar}>
-        <div className={styles.mapLegend} aria-label="Legenda risiko">{(["aman", "waspada", "siaga"] as const).map((status) => <span key={status}><i style={{ backgroundColor: RISK_COLORS[status] }} />{status === "siaga" ? "Siaga banjir" : status}</span>)}</div>
-        <span className={styles.mapHint}>Klik area atau laporan untuk melihat detail</span>
+        <div className={styles.mapLegend} aria-label="Legenda risiko">
+          {(["aman", "waspada", "siaga"] as const).map((status) => <span key={status}><i style={{ backgroundColor: RISK_COLORS[status] }} />{status === "siaga" ? "Siaga banjir" : status}</span>)}
+          <span><i style={{ backgroundColor: "#1a252b", border: "1px solid rgba(148,179,191,0.55)" }} />Belum dipantau</span>
+        </div>
+        <span className={styles.mapHint}>Klik kelurahan atau titik laporan untuk detail</span>
       </div>
     </div>
   );
