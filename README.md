@@ -1,5 +1,7 @@
 # DERAS: Deteksi Risiko Air & Saluran
 
+[![CI](https://github.com/nfl-alvis/DERAS/actions/workflows/ci.yml/badge.svg)](https://github.com/nfl-alvis/DERAS/actions/workflows/ci.yml)
+
 **Radar drainase dan peringatan dini banjir hiper-lokal berbasis laporan warga, prakiraan BMKG, dan verifikasi AI.**
 
 DERAS memiliki satu backend, satu beranda sinematik, dan dua antarmuka operasional dalam satu Next.js App Router:
