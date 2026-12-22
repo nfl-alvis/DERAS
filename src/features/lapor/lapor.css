@@ -8,14 +8,14 @@ body:has(.lapor-offline-page) {
 .lapor-spatial-shell,
 .lapor-offline-page {
   --bg: #0b1012;
-  --panel: rgb(14 20 23 / 86%);
+  --panel: rgb(14 20 23 / 94%);
   --panel-solid: #11181b;
   --surface: #161f23;
   --line: rgb(255 255 255 / 11%);
   --line-strong: rgb(255 255 255 / 22%);
   --ink: #f2f0eb;
   --text: #d7dfdc;
-  --muted: #8c9999;
+  --muted: #aab6b6;
   --safe: #22c55e;
   --warn: #f59e0b;
   --danger: #ef4444;
@@ -38,7 +38,7 @@ body:has(.lapor-offline-page) {
   color: var(--ink);
 }
 .lapor-spatial-shell button { color: inherit; touch-action: manipulation; }
-.lapor-spatial-shell :where(button, a, input, textarea):focus-visible {
+.lapor-spatial-shell :where(button, a, input, textarea, select, summary):focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
@@ -57,7 +57,7 @@ body:has(.lapor-offline-page) {
   min-height: 58px;
   padding: env(safe-area-inset-top, 0px) 18px 0;
   border-bottom: 1px solid var(--line);
-  background: rgb(11 16 18 / 82%);
+  background: rgb(11 16 18 / 94%);
   backdrop-filter: blur(16px);
 }
 .lapor-hud-left {
@@ -282,11 +282,11 @@ body:has(.lapor-offline-page) {
   100% { transform: scale(2.1); opacity: 0; }
 }
 .lapor-spatial-shell .leaflet-control-attribution {
-  background: rgb(11 16 18 / 72%) !important;
-  color: #8c9999 !important;
+  background: rgb(11 16 18 / 92%) !important;
+  color: #c2cccc !important;
   font-size: 10px !important;
 }
-.lapor-spatial-shell .leaflet-control-attribution a { color: #b7c2c6 !important; }
+.lapor-spatial-shell .leaflet-control-attribution a { color: #d5e2e5 !important; }
 .lapor-spatial-shell .leaflet-control-zoom a {
   background: rgb(14 20 23 / 88%) !important;
   color: #f2f0eb !important;
@@ -810,12 +810,12 @@ body:has(.lapor-offline-page) {
   .lapor-spatial-stage {
     position: relative;
     height: 100dvh;
-    padding-top: 58px;
+    padding-top: calc(env(safe-area-inset-top, 0px) + 58px);
     overflow: hidden;
   }
   .lapor-map-viewport {
     position: absolute;
-    inset: 58px 0 0 0;
+    inset: calc(env(safe-area-inset-top, 0px) + 58px) 0 0 0;
     height: auto;
   }
   .lapor-map-bottom-strip {
@@ -866,7 +866,16 @@ body:has(.lapor-offline-page) {
   .lapor-dispatch-form textarea, .lapor-dispatch-form input { font-size: 16px; }
 }
 
+@media (max-width: 959px) {
+  .lapor-map-bottom-strip { display: none; }
+}
+
 @media (max-width: 959px), (pointer: coarse) {
+  .lapor-spatial-shell .leaflet-control-zoom a {
+    width: 44px !important;
+    height: 44px !important;
+    line-height: 44px !important;
+  }
   .lapor-mode-switch button,
   .lapor-hud-link,
   .lapor-icon-btn,

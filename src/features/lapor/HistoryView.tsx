@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { AlertCircle, ArrowRight, CheckCircle2, ChevronDown, Clock3, FileClock, LoaderCircle, MapPin, RefreshCw, ShieldQuestion, XCircle } from "lucide-react";
 import type { Report } from "@/types/deras";
 import { formatDateTime, issueLabels, reportStatusLabels, severityLabels } from "./format";
@@ -31,7 +32,10 @@ function verificationLabel(report: Report) {
 }
 
 export function HistoryView({ reports, pendingReports = [], storedCount, loading, error, online, onRefresh, onReport }: HistoryViewProps) {
-  const combined = [...pendingReports, ...reports].sort(
+  const byId = new Map<string, Report>();
+  for (const item of pendingReports) byId.set(item.id, item);
+  for (const item of reports) byId.set(item.id, item);
+  const combined = [...byId.values()].sort(
     (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
   );
   return (
@@ -68,7 +72,8 @@ export function HistoryView({ reports, pendingReports = [], storedCount, loading
                 {report.resolution_image_url ? (
                   <p className="lapor-history-summary">
                     <strong>Bukti penanganan petugas tersedia</strong>
-                    {report.resolution_note || "Dokumentasi sesudah penanganan dapat dilihat pada panel Radar."}
+                    {report.resolution_note || "Dokumentasi sesudah penanganan dapat dilihat pada "}{" "}
+                    <Link href="/dashboard">panel Radar</Link>.
                   </p>
                 ) : null}
                 {report.is_demo ? <span className="lapor-demo-note">DATA DEMO</span> : null}

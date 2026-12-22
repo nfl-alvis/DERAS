@@ -1,10 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
-  <title id="title">DERAS — Deteksi Risiko Air dan Saluran</title>
-  <rect width="64" height="64" rx="16" fill="#102a32"/>
-  <rect x="3" y="3" width="58" height="58" rx="13" fill="none" stroke="#30515b" stroke-width="2"/>
-  <g fill="none" stroke="#74d4df" stroke-width="4" stroke-linecap="round">
-    <path d="M13 22c6.4-6 12.7-6 19 0s12.7 6 19 0"/>
-    <path d="M13 32c6.4-6 12.7-6 19 0s12.7 6 19 0"/>
-    <path d="M13 42c6.4-6 12.7-6 19 0s12.7 6 19 0"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>DERAS: Deteksi Risiko Air &amp; Saluran</title>
+  <rect width="512" height="512" rx="96" fill="#0b1012"/>
+  <rect x="28" y="28" width="456" height="456" rx="76" fill="none" stroke="#1e3c42" stroke-width="10"/>
+  <path d="M96 184c44-40 82-40 126 0s82 40 126 0 64-34 68-26" fill="none" stroke="#74d4df" stroke-width="28" stroke-linecap="round"/>
+  <path d="M96 266c44-40 82-40 126 0s82 40 126 0 64-34 68-26" fill="none" stroke="#f2f0eb" stroke-width="28" stroke-linecap="round"/>
+  <path d="M96 348c44-40 82-40 126 0s82 40 126 0 64-34 68-26" fill="none" stroke="#3aa59b" stroke-width="28" stroke-linecap="round"/>
 </svg>

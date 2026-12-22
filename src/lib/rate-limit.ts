@@ -11,12 +11,16 @@ const MAX_BUCKETS = 2000;
 const buckets = new Map<string, { timestamps: number[]; windowMs: number }>();
 
 export function clientKeyFromRequest(request: Request): string {
+  // Prefer platform-set Vercel header (cannot be forged by end-users on Vercel).
+  const vercelIp = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  if (vercelIp) return vercelIp.slice(0, 64);
   const realIp = request.headers.get("x-real-ip")?.trim();
   if (realIp) return realIp.slice(0, 64);
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first.slice(0, 64);
+    const parts = forwarded.split(",").map((item) => item.trim()).filter(Boolean);
+    const chosen = parts[parts.length - 1];
+    if (chosen) return chosen.slice(0, 64);
   }
   return "local";
 }
@@ -29,11 +33,11 @@ function pruneOldEntries(now: number) {
   }
   if (buckets.size > MAX_BUCKETS) {
     const overflow = buckets.size - MAX_BUCKETS;
-    let removed = 0;
-    for (const key of buckets.keys()) {
-      buckets.delete(key);
-      removed += 1;
-      if (removed >= overflow) break;
+    // Evict lowest-activity entries first so active blocked buckets cannot be rotated out.
+    const candidates = [...buckets.entries()]
+      .sort((a, b) => a[1].timestamps.length - b[1].timestamps.length);
+    for (let i = 0; i < overflow && i < candidates.length; i += 1) {
+      buckets.delete(candidates[i][0]);
     }
   }
 }
@@ -87,7 +91,7 @@ function getUpstashConfig(): UpstashConfig | null {
 }
 
 function safeBucketSegment(value: string): string {
-  return value.replace(/[^a-zA-Z0-9._:-]/g, "_").slice(0, 64) || "local";
+  return encodeURIComponent(value).replace(/%/g, "_").slice(0, 64) || "local";
 }
 
 const RATE_LIMIT_LUA =

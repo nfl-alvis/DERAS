@@ -13,7 +13,12 @@ import { findKelurahanContainingPoint, matchZoneForFeature, type GeoFeatureColle
 import { getWibHour, getWibLightingPreset, getWibPeriod } from "../src/features/landing/wib-lighting";
 import { createDemoState } from "../src/lib/demo-data";
 import { normalizeSupabaseReportRow } from "../src/lib/repository/supabase";
-import { checkRateLimit, checkRateLimitAsync, checkReportRateLimit, resetRateLimitsForTest } from "../src/lib/rate-limit";
+import { checkRateLimit, checkRateLimitAsync, checkReportRateLimit, clientKeyFromRequest, resetRateLimitsForTest } from "../src/lib/rate-limit";
+import { PayloadTooLargeError, readBoundedFormData } from "../src/lib/api";
+import { GET as getAdminAuditRoute } from "../src/app/api/admin/audit/route";
+import { PATCH as patchAdminSettingsRoute } from "../src/app/api/admin/settings/route";
+import { DELETE as deleteReportRoute } from "../src/app/api/reports/[id]/route";
+import { DELETE as deleteZoneRoute } from "../src/app/api/zones/[id]/route";
 import { createOfficerSessionToken, isAllowedOfficerEmail, isSameOriginRequest, lookupOfficerSession, requireAdmin, requireOfficer, OFFICER_COOKIE_NAME, verifyOfficerSessionToken } from "../src/lib/auth";
 import { hashPassword, verifyPassword } from "../src/lib/passwords";
 import { isAdminHost, resolveAdminSubdomainOrigin } from "../src/lib/admin-host";
@@ -1249,10 +1254,10 @@ test("round-2 hardening: session scope isolation, status_history actor redaction
   assert.equal(revokedCheck.ok, false);
   if (!revokedCheck.ok) assert.equal(revokedCheck.response.status, 401);
 
-  // 6. POST /api/zones appends zone.create audit log.
+  // 6. POST /api/zones appends zone.create audit log (authorized with ADMIN_API_KEY).
   const zoneRes = await createZoneRoute(new Request("http://localhost/api/zones", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "x-admin-key": process.env.ADMIN_API_KEY || "" },
     body: JSON.stringify({
       name: "Klojen",
       district: "Klojen",
@@ -1361,4 +1366,113 @@ test("round-3 hardening: officer key cannot mint admin cookie, malformed cookie 
   assert.equal(zonesRes.status, 200);
   const zonesBody = (await zonesRes.json()) as ZoneSnapshot[];
   assert.equal(zonesBody.length, 6);
+});
+
+test("round-4 hardening: weather regex/empty metrics, chunked body cap, IP spoofing header, admin-only DELETE, audit limit validation", async (t) => {
+  const prevEnv = { ...process.env };
+  const dir = await mkdtemp(path.join(os.tmpdir(), "deras-r4-"));
+  process.env.DERAS_DATA_DIR = dir;
+  resetRepositoryForTest();
+  resetRateLimitsForTest();
+
+  t.after(async () => {
+    for (const k of Object.keys(process.env)) {
+      if (!(k in prevEnv)) delete process.env[k];
+    }
+    Object.assign(process.env, prevEnv);
+    resetRepositoryForTest();
+    resetRateLimitsForTest();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  // 1. Weather condition regex ignores bare "Sedang" and empty metric strings yield undefined.
+  assert.equal(rainScoreForCondition("Angin Sedang"), 1);
+  assert.equal(rainScoreForCondition("Hujan Sedang"), 3);
+  const emptyMetrics = selectNextThreeHourForecast(
+    { data: [{ cuaca: [[{ utc_datetime: "2026-12-22 10:00:00", weather_desc: "Berawan", t: "", hu: "" }]] }] },
+    new Date("2026-12-22T09:30:00.000Z"),
+  );
+  assert.equal(emptyMetrics?.temperature_c, undefined);
+  assert.equal(emptyMetrics?.humidity_percent, undefined);
+
+  // 2. Streaming multipart guard rejects chunked body > limit even without Content-Length.
+  const hugeStream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(64));
+      controller.enqueue(new Uint8Array(64));
+      controller.close();
+    },
+  });
+  const chunkedReq = new Request("http://localhost/api/reports", {
+    method: "POST",
+    headers: { "content-type": "multipart/form-data; boundary=test" },
+    body: hugeStream,
+    duplex: "half",
+  } as RequestInit);
+  await assert.rejects(() => readBoundedFormData(chunkedReq, 100), PayloadTooLargeError);
+
+  // 3. Vercel forwarded header wins over forged x-real-ip / x-forwarded-for.
+  const ipReq = new Request("http://localhost/api/reports", {
+    headers: {
+      "x-vercel-forwarded-for": "203.0.113.10",
+      "x-real-ip": "1.2.3.4",
+      "x-forwarded-for": "5.6.7.8, 9.10.11.12",
+    },
+  });
+  assert.equal(clientKeyFromRequest(ipReq), "203.0.113.10");
+
+  // 4. DELETE report/zone require admin role (officer key alone is rejected with 401).
+  Object.assign(process.env, { NODE_ENV: "production" });
+  delete process.env.ALLOW_UNAUTHENTICATED_DEMO;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.OFFICER_API_KEY = "officer-secret-key-round-4-1234";
+  process.env.ADMIN_API_KEY = "admin-secret-key-round-4-567890";
+
+  const fakeId = "00000000-0000-4000-8000-000000000001";
+  const delRep = await deleteReportRoute(
+    new Request(`http://localhost/api/reports/${fakeId}`, {
+      method: "DELETE",
+      headers: { "x-officer-key": process.env.OFFICER_API_KEY },
+    }),
+    { params: Promise.resolve({ id: fakeId }) },
+  );
+  assert.equal(delRep.status, 401);
+
+  const delZone = await deleteZoneRoute(
+    new Request(`http://localhost/api/zones/${fakeId}`, {
+      method: "DELETE",
+      headers: { "x-officer-key": process.env.OFFICER_API_KEY },
+    }),
+    { params: Promise.resolve({ id: fakeId }) },
+  );
+  assert.equal(delZone.status, 401);
+
+  // 5. Fractional audit limit returns 400 (never 500 PostgREST error).
+  const badAudit = await getAdminAuditRoute(
+    new Request("http://localhost/api/admin/audit?limit=1.5", {
+      headers: { "x-admin-key": process.env.ADMIN_API_KEY },
+    }),
+  );
+  assert.equal(badAudit.status, 400);
+
+  // 6. Empty PATCH and inverted thresholds rejected by admin settings route.
+  const emptySettings = await patchAdminSettingsRoute(
+    new Request("http://localhost/api/admin/settings", {
+      method: "PATCH",
+      headers: { "x-admin-key": process.env.ADMIN_API_KEY, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    }),
+  );
+  assert.equal(emptySettings.status, 400);
+
+  const badThresholds = await patchAdminSettingsRoute(
+    new Request("http://localhost/api/admin/settings", {
+      method: "PATCH",
+      headers: { "x-admin-key": process.env.ADMIN_API_KEY, "content-type": "application/json" },
+      body: JSON.stringify({ waspada_threshold: 5, siaga_threshold: 4 }),
+    }),
+  );
+  assert.equal(badThresholds.status, 400);
 });

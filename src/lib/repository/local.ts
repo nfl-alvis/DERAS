@@ -694,12 +694,19 @@ export class LocalRepository implements DerasRepository {
     });
   }
 
-  async finishTelegramDelivery(alertId: string, target: string, status: "sent" | "failed", error?: string): Promise<void> {
+  async finishTelegramDelivery(
+    alertId: string,
+    target: string,
+    status: "sent" | "failed",
+    error?: string,
+    attemptCount?: number,
+  ): Promise<void> {
     await this.transaction((state) => {
       const record = state.deliveries.find((delivery) => delivery.alert_id === alertId && delivery.channel === "telegram" && delivery.target === target);
-      if (!record) return;
+      if (!record || record.status !== "pending") return;
+      if (attemptCount !== undefined && record.attempt_count !== attemptCount) return;
       record.status = status;
-      record.last_error = error ?? null;
+      record.last_error = error ? error.slice(0, 500) : null;
       record.sent_at = status === "sent" ? new Date().toISOString() : null;
       record.updated_at = new Date().toISOString();
     });

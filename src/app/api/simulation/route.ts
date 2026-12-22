@@ -13,12 +13,12 @@ function validZoneIds(value: unknown): value is string[] | undefined {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const unauthorized = await requireDemoOrOfficer(request);
+  if (unauthorized) return unauthorized;
   const rate = await checkRateLimitAsync("simulation", clientKeyFromRequest(request), { max: 20, windowMs: 10 * 60_000 });
   if (!rate.allowed) {
     return rateLimitResponse(`Terlalu sering menjalankan simulasi. Coba lagi dalam ${rate.retryAfterSeconds} detik.`, rate.retryAfterSeconds);
   }
-  const unauthorized = await requireDemoOrOfficer(request);
-  if (unauthorized) return unauthorized;
   try {
     const raw = (await request.json()) as unknown;
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {

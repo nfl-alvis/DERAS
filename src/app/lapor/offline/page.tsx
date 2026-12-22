@@ -13,7 +13,7 @@ export default function OfflinePage() {
     <main className="lapor-offline-page">
       <section className="lapor-result lapor-offline-panel">
         <span className="lapor-brand">
-          <span className="lapor-brand-mark"><Waves size={25} /></span>
+          <span className="lapor-brand-mark"><Waves size={25} aria-hidden="true" /></span>
           <span><strong>DERAS</strong><small>LAPOR</small></span>
         </span>
         <CloudOff size={44} className="lapor-offline-icon" aria-hidden="true" />

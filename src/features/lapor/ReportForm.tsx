@@ -449,7 +449,7 @@ export function ReportForm({
         {submitError ? <div className="lapor-submit-error" role="alert">{submitError}</div> : null}
 
         {busy ? (
-          <div className="lapor-progress-card" role="status" aria-live="assertive">
+          <div className="lapor-progress-card" role="status" aria-live="polite">
             {submitPhase === "verifying" ? <Sparkles size={18} aria-hidden="true" /> : <Upload size={18} aria-hidden="true" />}
             <div>
               <strong>

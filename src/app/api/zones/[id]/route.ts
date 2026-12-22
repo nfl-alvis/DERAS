@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { json, serverError } from "@/lib/api";
-import { requireOfficer } from "@/lib/auth";
+import { requireAdmin, requireOfficer } from "@/lib/auth";
 import { getRepository } from "@/lib/repository";
 import { autoDeliverAfterMutation, captureTelegramAlertBaseline } from "@/lib/telegram";
 import type { CreateZoneResponse, DeleteZoneResponse } from "@/types/deras";
@@ -17,6 +17,8 @@ const updateZoneSchema = z.object({
   lat: z.number().finite().min(-11).max(6).optional(),
   lng: z.number().finite().min(95).max(141).optional(),
   radius_meters: z.number().int().min(100).max(5000).optional(),
+}).refine((data) => Object.keys(data).length > 0, {
+  message: "Sertakan minimal satu kolom yang diperbarui.",
 });
 
 export async function PATCH(
@@ -67,7 +69,7 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const auth = await requireOfficer(request, "menghapus zona pemantauan");
+  const auth = await requireAdmin(request, "menghapus zona pemantauan");
   if (!auth.ok) return auth.response;
 
   try {

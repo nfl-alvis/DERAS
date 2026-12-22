@@ -74,12 +74,18 @@ export default function SimulationPanel({ zones, onSnapshot }: SimulationPanelPr
 
   return (
     <section className={`${styles.simulationRegion} ${open ? styles.simulationRegionOpen : ""}`} aria-labelledby="simulation-title">
-      <button ref={toggleRef} type="button" className={styles.simulationToggle} aria-expanded={open} aria-controls="simulation-controls" aria-label={open ? "Tutup kontrol simulasi" : "Buka kontrol simulasi hujan lebat"} onClick={() => setOpen((current) => !current)}>
+      <button ref={toggleRef} type="button" className={styles.simulationToggle} aria-expanded={open} aria-controls="simulation-controls" onClick={() => setOpen((current) => !current)}>
         <FlaskConical size={22} aria-hidden="true" />
         <span><strong id="simulation-title">Simulasi hujan lebat</strong><small>{simulated ? "Simulasi aktif" : "Uji alur risiko dan alert demo"}</small></span>
         {simulated && <i className={styles.simulatedDot} aria-hidden="true" />}
         <ChevronDown size={20} className={open ? styles.chevronOpen : ""} aria-hidden="true" />
       </button>
+      {!open && message && (
+        <div className={message.kind === "error" ? styles.simulationError : styles.simulationSuccess} role={message.kind === "error" ? "alert" : "status"}>
+          {message.kind === "error" ? <TriangleAlert size={20} aria-hidden="true" /> : <CheckCircle2 size={20} aria-hidden="true" />}
+          <span>{message.text}</span>
+        </div>
+      )}
       {open && (
         <div id="simulation-controls" className={styles.simulationControls}>
           <div className={styles.simulationIntro}><h3>Demo respons operasional</h3><p>Gunakan kondisi hujan lebat untuk memicu penilaian risiko dan alert. Laporan warga dan cuaca pengamatan asli tidak diubah.</p></div>

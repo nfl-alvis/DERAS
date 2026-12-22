@@ -122,6 +122,7 @@ export interface DerasRepository {
     target: string,
     status: "sent" | "failed",
     error?: string,
+    attemptCount?: number,
   ): Promise<void>;
   listOfficers(): Promise<OfficerAccount[]>;
   createOfficer(input: CreateOfficerInput): Promise<OfficerAccount>;

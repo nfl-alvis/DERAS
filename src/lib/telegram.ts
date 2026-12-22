@@ -42,6 +42,7 @@ export async function deliverTelegramAlert(
     ? "[SIMULASI DEMO: BUKAN KEADAAN DARURAT AKTUAL]\n"
     : "[DERAS]\n";
   const zone = alert.zone_name ? `Zona: ${alert.zone_name}\n` : "";
+  const fullText = `${simulationLabel}${alert.title}\n${zone}${alert.message}`.slice(0, 4096);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10_000);
   try {
@@ -50,20 +51,20 @@ export async function deliverTelegramAlert(
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         chat_id: target,
-        text: `${simulationLabel}${alert.title}\n${zone}${alert.message}`,
+        text: fullText,
         disable_web_page_preview: true,
       }),
       signal: controller.signal,
     });
     const payload = await response.json() as { ok?: boolean; description?: string };
     if (!response.ok || payload.ok === false) throw new Error(payload.description || `Telegram HTTP ${response.status}`);
-    await repository.finishTelegramDelivery(alert.id, target, "sent");
+    await repository.finishTelegramDelivery(alert.id, target, "sent", undefined, claim.delivery.attempt_count);
     return { status: "sent" };
   } catch (error) {
     const message = error instanceof Error && error.name === "AbortError"
       ? "Batas waktu Telegram terlampaui."
       : error instanceof Error ? error.message : "Pengiriman Telegram gagal.";
-    await repository.finishTelegramDelivery(alert.id, target, "failed", message);
+    await repository.finishTelegramDelivery(alert.id, target, "failed", message, claim.delivery.attempt_count);
     return { status: "failed", error: message };
   } finally {
     clearTimeout(timeout);
@@ -80,14 +81,22 @@ export async function autoDeliverNewSiagaAlerts(
   if (!telegramConfigured()) return [];
   const previousIds = new Set(before.map((alert) => alert.id));
   const newAlerts = after.filter((alert) => alert.severity === "siaga" && !previousIds.has(alert.id));
-  return Promise.all(newAlerts.map(async (alert) => {
-    try {
-      return await deliverTelegramAlert(repository, alert, fetchImplementation);
-    } catch (error) {
-      console.error(`DERAS automatic Telegram delivery failed for alert ${alert.id}`, error);
-      return { status: "failed", error: error instanceof Error ? error.message : "Pengiriman Telegram gagal." };
-    }
-  }));
+  const outcomes: TelegramDeliveryOutcome[] = [];
+  for (let i = 0; i < newAlerts.length; i += 4) {
+    const batch = newAlerts.slice(i, i + 4);
+    const settled = await Promise.all(
+      batch.map(async (alert) => {
+        try {
+          return await deliverTelegramAlert(repository, alert, fetchImplementation);
+        } catch (error) {
+          console.error(`DERAS automatic Telegram delivery failed for alert ${alert.id}`, error);
+          return { status: "failed" as const, error: error instanceof Error ? error.message : "Pengiriman Telegram gagal." };
+        }
+      }),
+    );
+    outcomes.push(...settled);
+  }
+  return outcomes;
 }
 
 /** Runs after the primary mutation and absorbs every auxiliary failure. */

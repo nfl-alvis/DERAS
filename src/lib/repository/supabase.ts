@@ -142,16 +142,8 @@ async function fetchStatusHistory(admin: SupabaseClient, ids: string[]): Promise
   const grouped = new Map<string, ReportStatusEntry[]>();
   if (ids.length === 0) return grouped;
   try {
-    for (let i = 0; i < ids.length; i += 80) {
-      const chunk = ids.slice(i, i + 80);
-      const { data, error } = await admin
-        .from("report_status_history")
-        .select("report_id,new_status,actor,note,created_at")
-        .in("report_id", chunk)
-        .order("created_at", { ascending: false })
-        .limit(chunk.length * 20);
-      if (error || !data) continue;
-      for (const row of data as Array<{ report_id: string; new_status: ReportStatus; actor: string; note: string | null; created_at: string }>) {
+    const appendRows = (rows: Array<{ report_id: string; new_status: ReportStatus; actor: string; note: string | null; created_at: string }>) => {
+      for (const row of rows) {
         const list = grouped.get(row.report_id) ?? [];
         if (list.length >= 20) continue;
         list.push({
@@ -161,6 +153,27 @@ async function fetchStatusHistory(admin: SupabaseClient, ids: string[]): Promise
           ...(row.note ? { note: row.note } : {}),
         });
         grouped.set(row.report_id, list);
+      }
+    };
+
+    const { data: rpcData, error: rpcError } = await admin.rpc("fetch_report_status_history", {
+      p_report_ids: ids,
+      p_limit_per_report: 20,
+    });
+    if (!rpcError && Array.isArray(rpcData)) {
+      appendRows(rpcData as Array<{ report_id: string; new_status: ReportStatus; actor: string; note: string | null; created_at: string }>);
+    } else {
+      // Fallback for databases prior to migration 202612220003 (stay under PostgREST max_rows=1000).
+      for (let i = 0; i < ids.length; i += 40) {
+        const chunk = ids.slice(i, i + 40);
+        const { data, error } = await admin
+          .from("report_status_history")
+          .select("report_id,new_status,actor,note,created_at")
+          .in("report_id", chunk)
+          .order("created_at", { ascending: false })
+          .limit(chunk.length * 20);
+        if (error || !data) continue;
+        appendRows(data as Array<{ report_id: string; new_status: ReportStatus; actor: string; note: string | null; created_at: string }>);
       }
     }
     for (const list of grouped.values()) {
@@ -421,12 +434,15 @@ export class SupabaseRepository implements DerasRepository {
     let previousProofKey: string | null = null;
 
     if (proofImage) {
-      const { data: existing } = await this.admin
+      const { data: existing, error: existingErr } = await this.admin
         .from("reports")
-        .select("resolution_image_url")
+        .select("id,resolution_image_url")
         .eq("id", id)
+        .eq("verification_status", "verified")
         .maybeSingle();
-      previousProofKey = (existing as { resolution_image_url?: string | null } | null)?.resolution_image_url ?? null;
+      assertNoError(existingErr);
+      if (!existing) return null;
+      previousProofKey = (existing as { resolution_image_url?: string | null }).resolution_image_url ?? null;
       uploadedKey = `${id}-proof-${randomUUID()}.${extensionForMime(proofImage.mime)}`;
       const { error: uploadError } = await this.admin.storage.from("report-photos").upload(uploadedKey, proofImage.bytes, {
         contentType: proofImage.mime,
@@ -453,13 +469,21 @@ export class SupabaseRepository implements DerasRepository {
       .maybeSingle();
     if (error || !data) {
       if (uploadedKey) {
-        await this.admin.storage.from("report-photos").remove([uploadedKey]).then(() => undefined, () => undefined);
+        const { error: rmErr } = await this.admin.storage.from("report-photos").remove([uploadedKey]);
+        if (rmErr) console.warn("[DERAS storage] rollback remove failed:", uploadedKey, rmErr.message);
       }
       assertNoError(error);
       return null;
     }
-    if (uploadedKey && previousProofKey && !previousProofKey.startsWith("/") && !/^https?:\/\//.test(previousProofKey)) {
-      await this.admin.storage.from("report-photos").remove([previousProofKey]).then(() => undefined, () => undefined);
+    if (
+      uploadedKey &&
+      previousProofKey &&
+      !previousProofKey.startsWith("/") &&
+      !previousProofKey.startsWith("rejected:") &&
+      !/^https?:\/\//.test(previousProofKey)
+    ) {
+      const { error: rmErr } = await this.admin.storage.from("report-photos").remove([previousProofKey]);
+      if (rmErr) console.warn("[DERAS storage] old proof remove failed:", previousProofKey, rmErr.message);
     }
     const { error: histErr } = await this.admin.from("report_status_history").insert({
       report_id: id,
@@ -524,7 +548,8 @@ export class SupabaseRepository implements DerasRepository {
       !curRow.image_url.startsWith("rejected:") &&
       !/^https?:\/\//.test(curRow.image_url)
     ) {
-      await this.admin.storage.from("report-photos").remove([curRow.image_url]).then(() => undefined, () => undefined);
+      const { error: rmErr } = await this.admin.storage.from("report-photos").remove([curRow.image_url]);
+      if (rmErr) console.warn("[DERAS storage] rejected image remove failed:", curRow.image_url, rmErr.message);
     }
     const { error: histErr } = await this.admin.from("report_status_history").insert({
       report_id: id,
@@ -552,7 +577,8 @@ export class SupabaseRepository implements DerasRepository {
       (k): k is string => Boolean(k && !k.startsWith("/") && !k.startsWith("rejected:") && !/^https?:\/\//.test(k)),
     );
     if (toRemove.length > 0) {
-      await this.admin.storage.from("report-photos").remove(toRemove).then(() => undefined, () => undefined);
+      const { error: rmErr } = await this.admin.storage.from("report-photos").remove(toRemove);
+      if (rmErr) console.warn("[DERAS storage] deleteReport remove failed:", toRemove, rmErr.message);
     }
     return true;
   }
@@ -681,7 +707,7 @@ export class SupabaseRepository implements DerasRepository {
         existing.status === "pending" &&
         Boolean(existing.updated_at) &&
         Date.now() - Date.parse(existing.updated_at as string) > STALE_PENDING_DELIVERY_MS;
-      if (existing.status === "sent" || (existing.status === "pending" && !pendingTooLong)) {
+      if (existing.status === "sent" || (existing.status === "pending" && !pendingTooLong) || existing.attempt_count >= 5) {
         return { claimed: false, delivery: existing };
       }
       const allowedFrom = pendingTooLong ? "pending" : "failed";
@@ -711,19 +737,31 @@ export class SupabaseRepository implements DerasRepository {
       .select("id,alert_id,status,attempt_count")
       .single();
     if (error) {
-      const raced = await this.delivery(alertId, target);
-      if (raced) return { claimed: false, delivery: raced };
+      if (error.code === "23505") {
+        const raced = await this.delivery(alertId, target);
+        if (raced) return { claimed: false, delivery: raced };
+      }
       throw new Error(`Supabase: ${error.message}`);
     }
     return { claimed: true, delivery: data as DeliveryRecord };
   }
 
-  async finishTelegramDelivery(alertId: string, target: string, status: "sent" | "failed", error?: string): Promise<void> {
-    const { error: updateError } = await this.admin.from("alert_deliveries").update({
+  async finishTelegramDelivery(
+    alertId: string,
+    target: string,
+    status: "sent" | "failed",
+    error?: string,
+    attemptCount?: number,
+  ): Promise<void> {
+    let query = this.admin.from("alert_deliveries").update({
       status,
-      last_error: error ?? null,
+      last_error: error ? error.slice(0, 500) : null,
       sent_at: status === "sent" ? new Date().toISOString() : null,
     }).eq("alert_id", alertId).eq("channel", "telegram").eq("target", target).eq("status", "pending");
+    if (attemptCount !== undefined) {
+      query = query.eq("attempt_count", attemptCount);
+    }
+    const { error: updateError } = await query;
     assertNoError(updateError);
   }
 
@@ -786,6 +824,17 @@ export class SupabaseRepository implements DerasRepository {
   }
 
   async updateOfficer(id: string, input: UpdateOfficerInput): Promise<OfficerAccount | null> {
+    if (input.role === "petugas" || input.active === false) {
+      const officers = await this.listOfficers();
+      const target = officers.find((o) => o.id === id);
+      if (target && input.role === "petugas" && isAdminEmailFromEnv(target.email)) {
+        throw new Error("ADMIN_ENV_OVERRIDE:Akun ini ditetapkan sebagai admin lewat ADMIN_EMAILS dan tidak bisa diturunkan dari panel.");
+      }
+      const activeAdmins = officers.filter((o) => o.active && o.role === "admin");
+      if (target?.active && target.role === "admin" && activeAdmins.length <= 1) {
+        throw new Error("LAST_ADMIN:Tidak dapat menonaktifkan atau menurunkan admin aktif terakhir.");
+      }
+    }
     const update: Record<string, unknown> = {};
     if (input.email !== undefined) update.email = input.email.trim().toLowerCase();
     if (input.password) update.password = input.password;
@@ -799,6 +848,16 @@ export class SupabaseRepository implements DerasRepository {
   }
 
   async deleteOfficer(id: string): Promise<boolean> {
+    const officers = await this.listOfficers();
+    const target = officers.find((o) => o.id === id);
+    if (!target) return false;
+    if (isAdminEmailFromEnv(target.email)) {
+      throw new Error("ADMIN_ENV_OVERRIDE:Akun ini ditetapkan sebagai admin lewat ADMIN_EMAILS dan tidak bisa dihapus dari panel.");
+    }
+    const activeAdmins = officers.filter((o) => o.active && o.role === "admin");
+    if (target.active && target.role === "admin" && activeAdmins.length <= 1) {
+      throw new Error("LAST_ADMIN:Tidak dapat menghapus admin aktif terakhir.");
+    }
     const { error } = await this.admin.auth.admin.deleteUser(id);
     if (error?.message?.toLowerCase().includes("not found")) return false;
     assertNoError(error);
@@ -824,26 +883,24 @@ export class SupabaseRepository implements DerasRepository {
   }
 
   async appendAuditLog(entry: AppendAuditInput): Promise<AdminAuditEntry> {
-    const fallback: AdminAuditEntry = {
-      id: randomUUID(),
-      ...entry,
-      created_at: new Date().toISOString(),
-    };
-    try {
-      const { data, error } = await this.admin
-        .from("admin_audit_log")
-        .insert(entry)
-        .select("id,actor_id,actor_name,action,target_type,target_id,summary,created_at")
-        .single();
-      if (error || !data) {
-        console.error("[DERAS audit] insert failed", error?.message ?? "no data returned");
-        return fallback;
-      }
-      return data as AdminAuditEntry;
-    } catch (error) {
-      console.error("[DERAS audit] insert exception", error instanceof Error ? error.message : error);
-      return fallback;
+    const { data, error } = await this.admin
+      .from("admin_audit_log")
+      .insert(entry)
+      .select("id,actor_id,actor_name,action,target_type,target_id,summary,created_at")
+      .single();
+    if (error || !data) {
+      console.error("[DERAS CRITICAL] admin_audit_log insert failed", {
+        action: entry.action,
+        target_type: entry.target_type,
+        error: error?.message ?? "no data returned",
+      });
+      return {
+        id: "unpersisted",
+        ...entry,
+        created_at: new Date().toISOString(),
+      };
     }
+    return data as AdminAuditEntry;
   }
 
   async getSettings(): Promise<OperationalSettings> {

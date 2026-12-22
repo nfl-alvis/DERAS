@@ -1,4 +1,4 @@
-import { json, serverError } from "@/lib/api";
+import { json, PayloadTooLargeError, readBoundedFormData, serverError } from "@/lib/api";
 import { lookupOfficerSession } from "@/lib/auth";
 import { projectReportsForViewer } from "@/lib/privacy";
 import { checkReportRateLimitAsync, clientKeyFromRequest, rateLimitResponse } from "@/lib/rate-limit";
@@ -44,11 +44,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!contentType.toLowerCase().startsWith("multipart/form-data")) {
       return json({ error: "Gunakan multipart/form-data dengan foto, koordinat, dan deskripsi." }, 400);
     }
-    const contentLength = Number(request.headers.get("content-length") || 0);
-    if (Number.isFinite(contentLength) && contentLength > 5 * 1024 * 1024) {
-      return json({ error: "Ukuran permintaan melebihi batas unggahan (foto maks. 4 MB)." }, 413);
-    }
-    const input = await validateReportForm(await request.formData());
+    const input = await validateReportForm(await readBoundedFormData(request, 5 * 1024 * 1024));
     const result = await verifyReportImage(input.bytes, input.mime, input.description);
 
     if (result.verificationStatus === "verified" || result.verificationStatus === "review_required") {
@@ -61,7 +57,7 @@ export async function POST(request: Request): Promise<Response> {
         return json(
           {
             error: "Laporan serupa di lokasi ini sudah tercatat dalam 10 menit terakhir. Pantau statusnya di peta Radar.",
-            duplicateId: duplicate.id,
+            ...(duplicate.verification_status === "verified" ? { duplicateId: duplicate.id } : {}),
           },
           409,
         );
@@ -87,6 +83,7 @@ export async function POST(request: Request): Promise<Response> {
     const status = result.verificationStatus === "verified" ? 201 : result.verificationStatus === "review_required" ? 202 : 200;
     return json(response, status);
   } catch (error) {
+    if (error instanceof PayloadTooLargeError) return json({ error: error.message }, 413);
     if (error instanceof InputValidationError) return json({ error: error.message, field: error.field }, 400);
     if (error instanceof TypeError && /form|multipart/i.test(error.message)) {
       return json({ error: "Form multipart tidak dapat dibaca." }, 400);

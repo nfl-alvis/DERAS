@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { json, serverError } from "@/lib/api";
-import { requireOfficer } from "@/lib/auth";
+import { json, PayloadTooLargeError, readBoundedFormData, serverError } from "@/lib/api";
+import { requireAdmin, requireOfficer } from "@/lib/auth";
 import { getRepository } from "@/lib/repository";
 import type { ProofImageInput } from "@/lib/repository/types";
 import { autoDeliverAfterMutation, captureTelegramAlertBaseline } from "@/lib/telegram";
@@ -41,11 +41,7 @@ export async function PATCH(
     const alertBaseline = await captureTelegramAlertBaseline(repository);
 
     if (contentType.startsWith("multipart/form-data")) {
-      const contentLength = Number(request.headers.get("content-length") || 0);
-      if (Number.isFinite(contentLength) && contentLength > 5 * 1024 * 1024) {
-        return json({ error: "Ukuran permintaan melebihi batas unggahan (foto maks. 4 MB)." }, 413);
-      }
-      const formData = await request.formData();
+      const formData = await readBoundedFormData(request, 5 * 1024 * 1024);
       const rawStatus = String(formData.get("status") ?? "").trim();
       const statusParsed = statusEnum.safeParse(rawStatus);
       if (!statusParsed.success) {
@@ -60,7 +56,7 @@ export async function PATCH(
       const file = formData.get("resolution_image");
       if (file instanceof File && file.size > 0) {
         if (file.size > MAX_REPORT_IMAGE_BYTES) {
-          return json({ error: "Ukuran foto bukti melebihi batas 4 MB." }, 400);
+          return json({ error: "Ukuran foto bukti melebihi batas 4 MB." }, 413);
         }
         const bytes = new Uint8Array(await file.arrayBuffer());
         const mime = validateImage(bytes, file.type);
@@ -73,6 +69,14 @@ export async function PATCH(
       }
       const snapshot = await repository.snapshot();
       await autoDeliverAfterMutation(repository, alertBaseline, async () => snapshot.alerts);
+      await repository.appendAuditLog({
+        actor_id: auth.session.sub,
+        actor_name: actor,
+        action: "report.status",
+        target_type: "report",
+        target_id: id,
+        summary: `Status laporan (${id.slice(0, 8)}) diubah ke ${statusParsed.data}${proofImage ? " dengan foto bukti" : ""}.`,
+      });
       const labels = {
         aktif: "aktif kembali",
         ditangani: "sedang ditangani",
@@ -107,6 +111,14 @@ export async function PATCH(
       }
       const snapshot = await repository.snapshot();
       await autoDeliverAfterMutation(repository, alertBaseline, async () => snapshot.alerts);
+      await repository.appendAuditLog({
+        actor_id: auth.session.sub,
+        actor_name: actor,
+        action: `report.moderate.${parsed.data.moderation}`,
+        target_type: "report",
+        target_id: id,
+        summary: `Moderasi laporan (${id.slice(0, 8)}): ${parsed.data.moderation}.`,
+      });
       const response: UpdateReportStatusResponse = {
         ok: true,
         report,
@@ -127,6 +139,14 @@ export async function PATCH(
 
     const snapshot = await repository.snapshot();
     await autoDeliverAfterMutation(repository, alertBaseline, async () => snapshot.alerts);
+    await repository.appendAuditLog({
+      actor_id: auth.session.sub,
+      actor_name: actor,
+      action: "report.status",
+      target_type: "report",
+      target_id: id,
+      summary: `Status laporan (${id.slice(0, 8)}) diubah ke ${nextStatus}.`,
+    });
     const labels = {
       aktif: "aktif kembali",
       ditangani: "sedang ditangani",
@@ -140,6 +160,7 @@ export async function PATCH(
     };
     return json(response);
   } catch (error) {
+    if (error instanceof PayloadTooLargeError) return json({ error: error.message }, 413);
     if (error instanceof InputValidationError) return json({ error: error.message, field: error.field }, 400);
     if (error instanceof SyntaxError) return json({ error: "Body JSON tidak valid." }, 400);
     if (error instanceof TypeError && /form|multipart/i.test(error.message)) {
@@ -153,7 +174,7 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const auth = await requireOfficer(request, "menghapus laporan");
+  const auth = await requireAdmin(request, "menghapus laporan");
   if (!auth.ok) return auth.response;
 
   try {

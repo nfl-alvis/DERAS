@@ -40,6 +40,15 @@ export async function POST(request: Request): Promise<Response> {
     const parsed = loginSchema.safeParse(await request.json());
     if (!parsed.success) return json({ error: "Data masuk admin tidak valid." }, 400);
     const { mode, name, email, password } = parsed.data;
+    if (email) {
+      const emailRate = await checkRateLimitAsync("admin-login-email", email.toLowerCase(), { max: 6, windowMs: 10 * 60_000 });
+      if (!emailRate.allowed) {
+        return rateLimitResponse(
+          `Terlalu banyak percobaan masuk untuk akun admin ini. Coba lagi dalam ${emailRate.retryAfterSeconds} detik.`,
+          emailRate.retryAfterSeconds,
+        );
+      }
+    }
     const requestedMode = mode ?? (email ? (validSupabaseEnvironment() ? "supabase" : "local-account") : "key");
     const repo = getRepository();
 

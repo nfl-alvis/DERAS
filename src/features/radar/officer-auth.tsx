@@ -109,6 +109,8 @@ export function OfficerLoginModal({ authMode, keyRequired, hasLocalAccounts = fa
     onCloseRef.current = onClose;
   }, [onClose]);
 
+  const busyRef = useRef(false);
+  useEffect(() => { busyRef.current = busy; }, [busy]);
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
@@ -118,7 +120,7 @@ export function OfficerLoginModal({ authMode, keyRequired, hasLocalAccounts = fa
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopImmediatePropagation();
-        onCloseRef.current();
+        if (!busyRef.current) onCloseRef.current();
       }
       if (event.key === "Tab") {
         const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
@@ -171,7 +173,7 @@ export function OfficerLoginModal({ authMode, keyRequired, hasLocalAccounts = fa
   };
 
   return (
-    <div className={styles.modalBackdrop} style={{ zIndex: 3100 }} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className={styles.modalBackdrop} style={{ zIndex: 3100 }} onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
       <div ref={dialogRef} className={styles.authDialog} role="dialog" aria-modal="true" aria-labelledby="officer-login-title">
         <header className={styles.dialogHeader}>
           <div>
@@ -211,14 +213,14 @@ export function OfficerLoginModal({ authMode, keyRequired, hasLocalAccounts = fa
                 <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
               </label>
               {tab === "local-account" && !hasLocalAccounts && (
-                <p className={styles.authHint}>Belum ada akun petugas. Buat lewat konsol admin (admin.localhost:3000 atau /admin).</p>
+                <p className={styles.authHint}>Belum ada akun petugas. Buat akun terlebih dahulu lewat konsol admin DERAS.</p>
               )}
             </>
           ) : (
             <>
               <label>
                 <span>Nama tampilan petugas</span>
-                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Contoh: Raka (RW 04)" maxLength={60} />
+                <input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Contoh: Raka (RW 04)" maxLength={60} />
               </label>
               {keyRequired ? (
                 <label>

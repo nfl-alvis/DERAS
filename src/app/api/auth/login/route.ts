@@ -43,6 +43,15 @@ export async function POST(request: Request): Promise<Response> {
       return json({ error: "Data masuk tidak valid." }, 400);
     }
     const { name, password, email } = parsed.data;
+    if (email) {
+      const emailRate = await checkRateLimitAsync("auth-login-email", email.toLowerCase(), { max: 8, windowMs: 10 * 60_000 });
+      if (!emailRate.allowed) {
+        return rateLimitResponse(
+          `Terlalu banyak percobaan masuk untuk akun ini. Coba lagi dalam ${emailRate.retryAfterSeconds} detik.`,
+          emailRate.retryAfterSeconds,
+        );
+      }
+    }
     const requestedMode =
       parsed.data.mode ?? (email ? (validSupabaseEnvironment() ? "supabase" : "local-account") : "key");
 

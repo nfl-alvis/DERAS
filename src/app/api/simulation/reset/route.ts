@@ -8,12 +8,12 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<Response> {
+  const unauthorized = await requireDemoOrOfficer(request);
+  if (unauthorized) return unauthorized;
   const rate = await checkRateLimitAsync("simulation", clientKeyFromRequest(request), { max: 20, windowMs: 10 * 60_000 });
   if (!rate.allowed) {
     return rateLimitResponse(`Terlalu sering mereset simulasi. Coba lagi dalam ${rate.retryAfterSeconds} detik.`, rate.retryAfterSeconds);
   }
-  const unauthorized = await requireDemoOrOfficer(request);
-  if (unauthorized) return unauthorized;
   try {
     const repository = getRepository();
     const result = await repository.setSimulation(false);

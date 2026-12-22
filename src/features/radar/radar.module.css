@@ -402,7 +402,7 @@
 .mapControl { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid #435d6b; border-radius: 6px; background: #12232cf5; color: var(--radar-text-strong); box-shadow: 0 4px 15px #0007; }
 .mapControl svg { width: 18px; height: 18px; }
 .mapControl:hover { background: #203640; color: var(--radar-blue-strong); }
-.tileNotice { position: absolute; z-index: 800; top: 12px; left: 12px; max-width: min(290px, calc(100% - 80px)); border: 1px solid #b39051; border-radius: 6px; background: #2b2418f5; padding: 10px 12px; color: #ead0a2; font-size: 11px; }
+.tileNotice { position: absolute; z-index: 800; top: 56px; left: 12px; max-width: min(290px, calc(100% - 80px)); border: 1px solid #b39051; border-radius: 6px; background: #2b2418f5; padding: 10px 12px; color: #ead0a2; font-size: 11px; }
 .mapControlBar { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--radar-line); padding: 9px 16px; background: #0e1b23; }
 .mapLegend { display: flex; flex-wrap: wrap; gap: 14px; }
 .mapLegend span { display: flex; align-items: center; gap: 6px; color: var(--radar-text); font-size: 11px; text-transform: capitalize; }

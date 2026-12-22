@@ -38,7 +38,7 @@ function resolveConfiguredMainSiteUrl(path: string): string {
 
 type AdminTab = "ringkasan" | "petugas" | "pengaturan" | "audit";
 
-export function AdminPortal() {
+export function AdminPortal({ initialRadarUrl = "/dashboard" }: { initialRadarUrl?: string }) {
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [session, setSession] = useState<OfficerSession | null>(null);
@@ -49,19 +49,18 @@ export function AdminPortal() {
   const [summary, setSummary] = useState<AdminDashboardSummary | null>(null);
   const [officers, setOfficers] = useState<OfficerAccount[]>([]);
   const [auditLog, setAuditLog] = useState<AdminAuditEntry[]>([]);
+  const [settingsVersion, setSettingsVersion] = useState(0);
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const dataReqRef = useRef<AbortController | null>(null);
-  const [radarUrl, setRadarUrl] = useState(() => resolveConfiguredMainSiteUrl("/dashboard"));
+  const radarUrl = initialRadarUrl || resolveConfiguredMainSiteUrl("/dashboard");
 
-  useEffect(() => {
-    const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-    if (configured && /^https?:\/\//i.test(configured)) return;
-    if (/^admin\./i.test(window.location.host)) {
-      const next = `${window.location.protocol}//${window.location.host.replace(/^admin\./i, "")}/dashboard`;
-      const timer = window.setTimeout(() => setRadarUrl(next), 0);
-      return () => window.clearTimeout(timer);
-    }
+  const handleUnauthorized = useCallback(() => {
+    setSession(null);
+    setSummary(null);
+    setOfficers([]);
+    setAuditLog([]);
+    setAuthError("Sesi admin telah berakhir. Silakan masuk kembali.");
   }, []);
 
   const loadSession = useCallback(async () => {
@@ -97,7 +96,7 @@ export function AdminPortal() {
       ]);
       if (controller.signal.aborted) return;
       if (overviewRes.status === 401 || officersRes.status === 401 || auditRes.status === 401) {
-        setSession(null);
+        handleUnauthorized();
         return;
       }
       if (!overviewRes.ok) throw new Error(await readApiError(overviewRes));
@@ -118,7 +117,7 @@ export function AdminPortal() {
     } finally {
       if (!controller.signal.aborted) setDataLoading(false);
     }
-  }, []);
+  }, [handleUnauthorized]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void loadSession(), 0);
@@ -185,7 +184,7 @@ export function AdminPortal() {
           <a className={styles.secondaryBtn} href={radarUrl}>
             Radar <ExternalLink size={13} aria-hidden="true" />
           </a>
-          <button type="button" className={styles.secondaryBtn} onClick={() => void loadAdminData()} disabled={dataLoading}>
+          <button type="button" className={styles.secondaryBtn} onClick={() => { setSettingsVersion((v) => v + 1); void loadAdminData(); }} disabled={dataLoading}>
             <RefreshCw size={13} className={dataLoading ? "animate-spin" : ""} aria-hidden="true" />
             Muat ulang
           </button>
@@ -228,6 +227,7 @@ export function AdminPortal() {
             <OfficersTab
               officers={officers}
               currentSessionId={session.sub}
+              onUnauthorized={handleUnauthorized}
               onChanged={() => void loadAdminData()}
             />
           </div>
@@ -235,7 +235,9 @@ export function AdminPortal() {
         {tab === "pengaturan" && summary && (
           <div role="tabpanel" aria-label="Pengaturan">
             <SettingsTab
+              key={settingsVersion}
               initial={summary.settings}
+              onUnauthorized={handleUnauthorized}
               onSaved={() => void loadAdminData()}
             />
           </div>
@@ -425,10 +427,12 @@ function OverviewTab({ summary, radarUrl }: { summary: AdminDashboardSummary; ra
 function OfficersTab({
   officers,
   currentSessionId,
+  onUnauthorized,
   onChanged,
 }: {
   officers: OfficerAccount[];
   currentSessionId: string;
+  onUnauthorized: () => void;
   onChanged: () => void;
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -480,6 +484,10 @@ function OfficersTab({
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify(payload),
       });
+      if (res.status === 401) {
+        onUnauthorized();
+        return;
+      }
       if (!res.ok) throw new Error(await readApiError(res));
       const body = (await res.json()) as { message: string };
       setFeedback({ kind: "ok", text: body.message });
@@ -501,6 +509,10 @@ function OfficersTab({
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ active: !officer.active }),
       });
+      if (res.status === 401) {
+        onUnauthorized();
+        return;
+      }
       if (!res.ok) throw new Error(await readApiError(res));
       setFeedback({ kind: "ok", text: `${officer.name} ${officer.active ? "dinonaktifkan" : "diaktifkan"}.` });
       onChanged();
@@ -516,6 +528,10 @@ function OfficersTab({
     setFeedback(null);
     try {
       const res = await fetch(`/api/admin/officers/${id}`, { method: "DELETE" });
+      if (res.status === 401) {
+        onUnauthorized();
+        return;
+      }
       if (!res.ok) throw new Error(await readApiError(res));
       setConfirmDeleteId(null);
       if (editingId === id) resetForm();
@@ -616,10 +632,10 @@ function OfficersTab({
                     <td>{officer.last_login_at ? formatDateTime(officer.last_login_at) : "Belum pernah"}</td>
                     <td>
                       <div className={styles.rowActions}>
-                        <button type="button" className={styles.secondaryBtn} onClick={() => startEdit(officer)} disabled={busy}>
+                        <button type="button" className={styles.secondaryBtn} onClick={() => startEdit(officer)} disabled={busy} aria-label={`Edit akun ${officer.name}`}>
                           <PencilLine size={13} aria-hidden="true" /> Edit
                         </button>
-                        <button type="button" className={styles.secondaryBtn} onClick={() => void toggleActive(officer)} disabled={busy || officer.id === currentSessionId}>
+                        <button type="button" className={styles.secondaryBtn} onClick={() => void toggleActive(officer)} disabled={busy || officer.id === currentSessionId} aria-label={`${officer.active ? "Nonaktifkan" : "Aktifkan"} akun ${officer.name}`}>
                           {officer.active ? "Nonaktifkan" : "Aktifkan"}
                         </button>
                         {confirmDeleteId === officer.id ? (
@@ -653,9 +669,11 @@ function OfficersTab({
 
 function SettingsTab({
   initial,
+  onUnauthorized,
   onSaved,
 }: {
   initial: OperationalSettings;
+  onUnauthorized: () => void;
   onSaved: () => void;
 }) {
   const [defaultRadius, setDefaultRadius] = useState(String(initial.default_zone_radius_meters));
@@ -669,6 +687,10 @@ function SettingsTab({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (Number(siaga) <= Number(waspada)) {
+      setFeedback({ kind: "error", text: "Ambang SIAGA harus lebih tinggi dari ambang WASPADA." });
+      return;
+    }
     setBusy(true);
     setFeedback(null);
     try {
@@ -684,6 +706,10 @@ function SettingsTab({
           public_redact_reporter: redact,
         }),
       });
+      if (res.status === 401) {
+        onUnauthorized();
+        return;
+      }
       if (!res.ok) throw new Error(await readApiError(res));
       setFeedback({ kind: "ok", text: "Pengaturan operasional disimpan." });
       onSaved();

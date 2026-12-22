@@ -58,14 +58,14 @@ export default function ReportFeed({ reports, zones, officerAuthenticated, revie
   }, [onAuthRequired]);
 
   useEffect(() => {
-    if (filter !== "tinjauan") return;
     if (!officerAuthenticated) {
       const timer = window.setTimeout(() => {
         setReviewReports([]);
-        setReviewError("Masuk sebagai petugas untuk meninjau antrean laporan.");
+        if (filter === "tinjauan") setReviewError("Masuk sebagai petugas untuk meninjau antrean laporan.");
       }, 0);
       return () => window.clearTimeout(timer);
     }
+    if (filter !== "tinjauan") return;
     const timer = window.setTimeout(() => void loadReviewQueue(false), 0);
     return () => {
       window.clearTimeout(timer);
@@ -98,7 +98,7 @@ export default function ReportFeed({ reports, zones, officerAuthenticated, revie
           <div className={styles.sectionTitle}>
             <FileCheck2 size={22} aria-hidden="true" />
             <h2 id="report-feed-title">Laporan warga</h2>
-            <span className={styles.sectionCount}>{verified.length}</span>
+            <span className={styles.sectionCount}>{filter === "tinjauan" ? reviewReports.length : verified.length}</span>
           </div>
           <p>Dokumentasi warga yang lolos verifikasi AI, penapisan lokal, atau menunggu tinjauan petugas.</p>
         </div>

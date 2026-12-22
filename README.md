@@ -8,7 +8,7 @@ DERAS memiliki satu backend, satu beranda sinematik, dan dua antarmuka operasion
 
 - **Beranda (`/`)**: cerita visual culvert beton, gril, dan aliran air berbasis WebGL dengan kamera mengikuti scroll, pencahayaan dinamis mengikuti waktu WIB (`Asia/Jakarta`: Pagi, Siang, Senja, Malam dengan lampu jembatan dan jalan menyala), adaptasi mode hemat data (`Save-Data` / `2g`), dan fallback statis reduced-motion.
 - **DERAS Radar (`/dashboard`)**: command center gelap untuk relawan/RT/RW dengan login petugas, peta risiko (layer `Gelap` / `Jalan` / `Satelit` dengan fallback otomatis ke OSM), pembaruan prakiraan BMKG per zona, CRUD zona pemantauan (`radius_meters` dinamis), antrean moderasi laporan `Perlu tinjauan`, audit perubahan status, ekspor CSV/GeoJSON, paginasi, dan kontrol simulasi.
-- **DERAS Lapor (`/lapor`)**: halaman pelaporan warga responsif (layout 2 kolom + drag-and-drop file di laptop/desktop, serta tampilan touch-friendly mobile dengan bottom nav). Mendukung kamera/galeri, kompresi foto otomatis di perangkat, auto-GPS atau pin manual, draf offline lokal IndexedDB (thumbnail, timestamp, edit ulang ke formulir, kirim ulang), riwayat perangkat, dan notifikasi perubahan status saat tab aktif. Alamat lama `/app` otomatis diarahkan permanen (`308`) ke `/lapor`.
+- **DERAS Lapor (`/lapor`)**: halaman pelaporan warga responsif (kanvas peta penuh + panel kaca mengambang di desktop, serta bottom sheet touch-friendly di mobile). Mendukung kamera/galeri, kompresi foto otomatis di perangkat, auto-GPS atau pin manual, draf offline lokal IndexedDB (thumbnail, timestamp, edit ulang ke formulir, kirim ulang), riwayat perangkat, dan notifikasi perubahan status saat tab aktif. Alamat lama `/app` otomatis diarahkan permanen (`308`) ke `/lapor`.
 - **DERAS Admin (subdomain `admin.*`, lokal `http://admin.localhost:3000` atau fallback `/admin`)**: konsol admin terpisah melalui Next.js 16 [proxy.ts](src/proxy.ts) untuk manajemen akun petugas (`petugas`/`admin`, aktif/nonaktif, reset kata sandi scrypt atau Supabase Auth), ringkasan integrasi, pengaturan operasional, dan log audit. Lihat [docs/adr-admin-subdomain.md](docs/adr-admin-subdomain.md).
 
 ## Menjalankan tanpa API key
@@ -41,7 +41,7 @@ Tanpa kredensial, server memakai repository JSON lokal di `.data/` dengan enam z
   - `GET /api/cron/weather`: sinkronisasi terjadwal cuaca BMKG seluruh zona (wajib `Authorization: Bearer <CRON_SECRET>` atau `x-admin-key`; *fail-closed* `503`/`401` di produksi). `vercel.json` mem-pin region `sin1` dan jadwal harian `0 0 * * *` agar kompatibel dengan Vercel Hobby; untuk refresh tiap 15 sampai 30 menit gunakan Vercel Pro atau penjadwal eksternal seperti `cron-job.org`.
   - `POST /api/alerts/[id]/deliveries/telegram`: retry Telegram idempoten dengan pemulihan lock `pending` basi (>2 menit), rate limit, dan proteksi petugas.
 - **Ekspor & Skala**: paginasi bertahap di feed laporan dan riwayat alert, plus ekspor CSV (aman dari formula injection) dan GeoJSON.
-- **Versi Aplikasi (PWA & Android Capacitor)**: manifest `start_url: "/lapor"`, `scope: "/"`, dua shortcut (`Lapor Drainase` dan `Buka Radar`), service worker `/sw.js` yang mengecualikan `/api/*` dan `/admin*`, serta pembungkus Android Capacitor yang membuka URL `/lapor` yang sama. Lihat [docs/mobile-apk.md](docs/mobile-apk.md).
+- **Versi Aplikasi (PWA & Android Capacitor)**: manifest `start_url: "/lapor"`, `scope: "/"`, dua shortcut (`Lapor Drainase` dan `Buka Radar`), service worker `/sw.js` (`v7`, didaftarkan dengan scope `/lapor` dan mengecualikan `/api/*`, `/admin*`, serta aset 3D/geo), plus pembungkus Android Capacitor yang membuka URL `/lapor` yang sama. Lihat [docs/mobile-apk.md](docs/mobile-apk.md).
 - **SEO & Offline**: `robots.ts`, `sitemap.ts`, gambar OpenGraph/Twitter (`drainage-poster.jpg`), `not-found.tsx`, `error.tsx`, dan halaman offline `/lapor/offline`.
 
 Dokumentasi arsitektur & batas kepercayaan ada di [docs/security-and-architecture.md](docs/security-and-architecture.md).
@@ -58,19 +58,24 @@ Jalankan secara berurutan di Supabase CLI/SQL Editor:
 7. [202612210006_security_and_triggers_hardening.sql](supabase/migrations/202612210006_security_and_triggers_hardening.sql)
 8. [202612220001_fix_history_logging_and_sim_order.sql](supabase/migrations/202612220001_fix_history_logging_and_sim_order.sql)
 9. [202612220002_hardening_seq_grants_realtime.sql](supabase/migrations/202612220002_hardening_seq_grants_realtime.sql)
-10. Opsional demo: [seed.sql](supabase/seed.sql)
+10. [202612220003_audit_v4_rpc_indexes.sql](supabase/migrations/202612220003_audit_v4_rpc_indexes.sql)
+11. Opsional demo: [seed.sql](supabase/seed.sql)
 
 ## Variabel Lingkungan Penting
 
 Salin [.env.example](.env.example) ke `.env.local`. Variabel produksi utama:
 - `NEXT_PUBLIC_SITE_URL`: URL kanonis untuk `metadataBase`, `sitemap.xml`, dan `robots.txt`.
+- `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`: koneksi database PostGIS, Storage, dan Supabase Auth.
+- `NEXT_PUBLIC_DEFAULT_MAP_LAT`, `NEXT_PUBLIC_DEFAULT_MAP_LNG`, `NEXT_PUBLIC_DEFAULT_MAP_ZOOM`: titik tengah default peta.
 - `OFFICER_API_KEY`, `OFFICER_SESSION_SECRET`, `OFFICER_EMAILS`: kontrol akses petugas.
+- `ADMIN_API_KEY`, `ADMIN_SESSION_SECRET`, `ADMIN_EMAILS`, `ADMIN_SUBDOMAIN_HOSTS`, `ADMIN_ENFORCE_SUBDOMAIN`: kontrol akses subdomain admin.
 - `DEMO_SIMULATION_KEY`: kunci endpoint simulasi hujan ekstrem.
 - `CRON_SECRET`: rahasia bearer token untuk `GET /api/cron/weather` (Vercel Cron atau penjadwal eksternal).
 - `ALLOW_UNAUTHENTICATED_DEMO=false`: biarkan `false` di produksi nyata agar *fail-closed* aktif.
-- `REPORT_RATE_LIMIT_MAX=15`, `BMKG_CACHE_MINUTES=15`, `BMKG_TIMEOUT_MS=8000`.
+- `DERAS_DATA_DIR`: direktori repositori JSON lokal saat Supabase belum dikonfigurasi.
+- `REPORT_RATE_LIMIT_MAX=15`, `BMKG_CACHE_MINUTES=15`, `BMKG_TIMEOUT_MS=8000`, `BMKG_WEATHER_BASE_URL`: batas rate dan integrasi cuaca BMKG.
 - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`: opsional untuk rate limit terdistribusi multi-instance (fallback otomatis ke in-memory jika kosong).
-- `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`: opsional dan hanya server-side.
+- `GEMINI_API_KEY`, `GEMINI_MODEL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `CAPACITOR_SERVER_URL`: opsional untuk AI visual, alert Telegram, dan APK Android.
 
 ## Validasi
 

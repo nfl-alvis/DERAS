@@ -29,10 +29,18 @@ export default function ZoneManager({ zones, prefill, onPrefillConsumed, onSnaps
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const pendingFocusRef = useRef(false);
+
+  useEffect(() => {
+    if (!open || !pendingFocusRef.current) return;
+    pendingFocusRef.current = false;
+    nameInputRef.current?.focus();
+  }, [open]);
 
   useEffect(() => {
     if (!prefill) return;
     const timer = window.setTimeout(() => {
+      pendingFocusRef.current = true;
       setOpen(true);
       setEditingId(null);
       setName(prefill.name);
@@ -45,7 +53,6 @@ export default function ZoneManager({ zones, prefill, onPrefillConsumed, onSnaps
       setMessage({ kind: "ok", text: `Data ${prefill.name} (Kec. ${prefill.district}) siap ditambahkan.` });
       const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
       document.getElementById("zone-manager-title")?.scrollIntoView({ behavior, block: "center" });
-      nameInputRef.current?.focus();
       onPrefillConsumed?.();
     }, 0);
     return () => window.clearTimeout(timer);

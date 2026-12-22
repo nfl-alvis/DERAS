@@ -19,7 +19,7 @@ export function usePwa(alerts: Alert[] | null) {
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
+      navigator.serviceWorker.register("/sw.js", { scope: "/lapor" }).catch(() => {
         // Pelaporan utama tetap berfungsi jika registrasi PWA diblokir browser.
       });
     }
@@ -29,7 +29,8 @@ export function usePwa(alerts: Alert[] | null) {
       if (!active) return;
       if (!("Notification" in window)) setNotificationPermission("unsupported");
       else setNotificationPermission(Notification.permission);
-      if (window.matchMedia("(display-mode: standalone)").matches) setInstalled(true);
+      const iosStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
+      if (window.matchMedia("(display-mode: standalone)").matches || iosStandalone) setInstalled(true);
     });
 
     const onBeforeInstall = (event: Event) => {
@@ -62,7 +63,7 @@ export function usePwa(alerts: Alert[] | null) {
     if (freshAlerts.length === 0 || notificationPermission !== "granted") return;
 
     void Promise.all(
-      freshAlerts.map(async (alert) => {
+      freshAlerts.slice(0, 2).map(async (alert) => {
         const simulationPrefix = alert.triggered_by === "simulasi" ? "[SIMULASI] " : "";
         await showBrowserNotification(`${simulationPrefix}${alert.title}`, {
           body: `${simulationPrefix}${alert.message}`,

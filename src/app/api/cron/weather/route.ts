@@ -21,7 +21,7 @@ function authorizeCronRequest(request: Request): { ok: true } | { ok: false; sta
   if (adminKey && providedAdmin && safeSecretEqual(providedAdmin, adminKey)) return { ok: true };
 
   if (!cronSecret && !adminKey) {
-    if (isProductionStrict()) {
+    if (process.env.NODE_ENV === "production" || isProductionStrict()) {
       return {
         ok: false,
         status: 503,
@@ -52,19 +52,30 @@ export async function GET(request: Request): Promise<Response> {
       captureTelegramAlertBaseline(repository),
     ]);
     const codes = [...new Set(before.zones.map((zone) => zone.adm4_code))];
-    const readings = await Promise.all(
-      codes.map((code) => getBmkgWeather(code, { force: true, cacheMinutes: settings.weather_cache_minutes })),
-    );
+    const readings: WeatherReading[] = [];
+    for (let i = 0; i < codes.length; i += 4) {
+      const batch = codes.slice(i, i + 4);
+      const settled = await Promise.all(
+        batch.map((code) => getBmkgWeather(code, { force: true, cacheMinutes: settings.weather_cache_minutes })),
+      );
+      readings.push(...settled);
+    }
 
     let updatedZones = 0;
     let skippedFallback = 0;
-    for (const reading of readings as WeatherReading[]) {
+    let failedApplies = 0;
+    for (const reading of readings) {
       // Never overwrite valid DB rain observations with cold-start fallback rain_score=1.
       if (reading.source === "fallback") {
         skippedFallback += 1;
         continue;
       }
-      updatedZones += await repository.applyWeather(reading);
+      try {
+        updatedZones += await repository.applyWeather(reading);
+      } catch (applyErr) {
+        failedApplies += 1;
+        console.error("[DERAS cron] applyWeather failed", reading.adm4, applyErr instanceof Error ? applyErr.message : applyErr);
+      }
     }
 
     if (updatedZones > 0) {
@@ -81,6 +92,7 @@ export async function GET(request: Request): Promise<Response> {
       adm4Count: codes.length,
       updatedZones,
       skippedFallback,
+      failedApplies,
       sources,
       refreshed_at: new Date().toISOString(),
     });

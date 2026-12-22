@@ -43,8 +43,12 @@ test("landing cinematic renders locally with usable navigation and scroll camera
   await page.waitForTimeout(1200);
   await page.screenshot({ path: "validation-screenshots/landing-aliran.png", fullPage: false });
 
-  await page.evaluate(() => window.scrollTo({ top: window.innerHeight * 3, behavior: "instant" }));
-  await page.waitForTimeout(1200);
+  await page.evaluate(() => {
+    const cinema = document.querySelector(".landing-cinema") as HTMLElement | null;
+    const top = cinema ? Math.max(0, cinema.offsetTop + cinema.offsetHeight - window.innerHeight - 20) : window.innerHeight * 2.2;
+    window.scrollTo({ top, behavior: "instant" });
+  });
+  await page.waitForTimeout(1600);
   await page.screenshot({ path: "validation-screenshots/landing-siaga.png", fullPage: false });
   expect(errors).toEqual([]);
   expect(consoleErrors).toEqual([]);

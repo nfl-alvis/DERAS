@@ -147,7 +147,7 @@ export function isAllowedOfficerEmail(email: string | undefined): boolean {
   if (isAllowedAdminEmail(email)) return true;
   const allowlist = parseAllowlist(process.env.OFFICER_EMAILS);
   if (allowlist.length === 0) {
-    return Boolean(email && !isProductionStrict());
+    return Boolean(email && process.env.NODE_ENV !== "production");
   }
   return Boolean(email && allowlist.includes(email.toLowerCase()));
 }
@@ -432,7 +432,7 @@ export async function requireOfficer(
     return { ok: true, session };
   }
 
-  const configuredKey = process.env.OFFICER_API_KEY?.trim();
+  const configuredKey = process.env.OFFICER_API_KEY?.trim() || process.env.ADMIN_API_KEY?.trim();
   const hasSupabase = validSupabaseEnvironment();
   if (!isProductionStrict() && !configuredKey && !hasSupabase) {
     return {
@@ -515,7 +515,7 @@ function setNamedCookie(response: NextResponse, cookieName: string, token: strin
     sameSite: "lax",
     path: "/",
     maxAge: OFFICER_SESSION_TTL_SECONDS,
-    secure: process.env.NODE_ENV === "production" && isRequestHttps(request),
+    secure: isProductionStrict() || (process.env.NODE_ENV === "production" && isRequestHttps(request)),
   });
 }
 
@@ -533,7 +533,7 @@ export function clearSessionCookie(response: NextResponse, request?: Request): v
     sameSite: "lax",
     path: "/",
     maxAge: 0,
-    secure: process.env.NODE_ENV === "production" && isRequestHttps(request),
+    secure: isProductionStrict() || (process.env.NODE_ENV === "production" && isRequestHttps(request)),
   });
 }
 
@@ -543,6 +543,6 @@ export function clearAdminSessionCookie(response: NextResponse, request?: Reques
     sameSite: "lax",
     path: "/",
     maxAge: 0,
-    secure: process.env.NODE_ENV === "production" && isRequestHttps(request),
+    secure: isProductionStrict() || (process.env.NODE_ENV === "production" && isRequestHttps(request)),
   });
 }

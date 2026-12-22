@@ -15,7 +15,15 @@ const settingsSchema = z.object({
   weather_cache_minutes: z.number().int().min(1).max(180).optional(),
   report_rate_limit_max: z.number().int().min(1).max(300).optional(),
   public_redact_reporter: z.boolean().optional(),
-});
+}).refine((data) => Object.keys(data).length > 0, {
+  message: "Sertakan minimal satu pengaturan yang diperbarui.",
+}).refine(
+  (data) =>
+    data.waspada_threshold === undefined ||
+    data.siaga_threshold === undefined ||
+    data.siaga_threshold > data.waspada_threshold,
+  { message: "Ambang SIAGA harus lebih tinggi dari ambang WASPADA." },
+);
 
 export async function GET(request: Request): Promise<Response> {
   const auth = await requireAdmin(request, "melihat pengaturan operasional");

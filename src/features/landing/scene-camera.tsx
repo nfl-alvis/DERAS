@@ -20,6 +20,7 @@ export function CinematicCamera({ progress, reducedMotion, onFirstFrame }: Scene
   const desiredPosition = useRef(new THREE.Vector3());
   const desiredTarget = useRef(new THREE.Vector3());
   const offset = useRef(-0.15);
+  const lastProj = useRef({ width: 0, height: 0, fov: 0, ox: Number.NaN, oy: Number.NaN });
   const { size } = useThree();
   useFrame(({ camera }, delta) => {
     if (!(camera instanceof THREE.PerspectiveCamera)) return;
@@ -28,7 +29,7 @@ export function CinematicCamera({ progress, reducedMotion, onFirstFrame }: Scene
     const width = Math.max(1, size.width);
     const height = Math.max(1, size.height);
     const mobile = width < 760;
-    camera.fov = mobile ? 58 : 44;
+    const nextFov = mobile ? 58 : 44;
     const nextPosition = sampleLinearStations(CAMERA_STATIONS, value);
     const nextTarget = sampleLinearStations(FOCUS_STATIONS, value);
     desiredPosition.current.set(nextPosition.x, nextPosition.y, nextPosition.z);
@@ -45,8 +46,25 @@ export function CinematicCamera({ progress, reducedMotion, onFirstFrame }: Scene
     camera.position.copy(position.current);
     camera.lookAt(target.current);
 
-    camera.setViewOffset(width, height, width * offset.current, mobile ? -height * 0.025 : 0, width, height);
-    camera.updateProjectionMatrix();
+    const ox = width * offset.current;
+    const oy = mobile ? -height * 0.025 : 0;
+    const prev = lastProj.current;
+    if (
+      prev.width !== width ||
+      prev.height !== height ||
+      prev.fov !== nextFov ||
+      Math.abs(prev.ox - ox) > 0.01 ||
+      Math.abs(prev.oy - oy) > 0.01
+    ) {
+      camera.fov = nextFov;
+      camera.setViewOffset(width, height, ox, oy, width, height);
+      camera.updateProjectionMatrix();
+      prev.width = width;
+      prev.height = height;
+      prev.fov = nextFov;
+      prev.ox = ox;
+      prev.oy = oy;
+    }
     renderedFrames.current += 1;
     if (renderedFrames.current === 2) onFirstFrame?.();
   });

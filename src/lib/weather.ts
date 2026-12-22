@@ -18,7 +18,7 @@ export function rainScoreForCondition(condition: string): number {
   const value = condition.toLocaleLowerCase("id-ID");
   if (/petir|ekstrem|badai|thunderstorm|lightning|severe/.test(value)) return 5;
   if (/sangat lebat|hujan lebat|lebat|heavy rain/.test(value)) return 4;
-  if (/sedang|moderate rain/.test(value)) return 3;
+  if (/hujan sedang|moderate rain/.test(value)) return 3;
   if (/hujan|gerimis|rain|drizzle|shower/.test(value)) return 2;
   return 1;
 }
@@ -95,15 +95,16 @@ export function selectNextThreeHourForecast(payload: unknown, now = new Date()):
   const condition = String(selected.slot.weather_desc || selected.slot.weather_desc_en || selected.slot.weather || "Cerah");
   const primarySlot = selected.slot;
   const fallbackSlot = candidates[0].slot;
-  const rawTemp = primarySlot.t ?? fallbackSlot.t;
-  const rawHumidity = primarySlot.hu ?? fallbackSlot.hu;
-  const temperature = Number(rawTemp);
-  const humidity = Number(rawHumidity);
+  const parseOptionalMetric = (value: string | number | undefined): number | undefined => {
+    if (value === undefined || value === null || String(value).trim() === "") return undefined;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  };
   return {
     condition,
     rain_score: rainScoreForCondition(condition),
-    temperature_c: Number.isFinite(temperature) ? temperature : undefined,
-    humidity_percent: Number.isFinite(humidity) ? humidity : undefined,
+    temperature_c: parseOptionalMetric(primarySlot.t ?? fallbackSlot.t),
+    humidity_percent: parseOptionalMetric(primarySlot.hu ?? fallbackSlot.hu),
     valid_at: selected.date.toISOString(),
     slots: candidates.length,
   };
@@ -189,6 +190,10 @@ export async function getBmkgWeather(
     cache.set(adm4, reading);
     return reading;
   } catch (error) {
+    if (negativeCache.size >= MAX_CACHE_ENTRIES && !negativeCache.has(adm4)) {
+      const oldestNeg = negativeCache.keys().next().value;
+      if (oldestNeg !== undefined) negativeCache.delete(oldestNeg);
+    }
     negativeCache.set(adm4, now.getTime() + NEGATIVE_CACHE_MS);
     console.warn("[DERAS weather] BMKG fetch fallback", {
       adm4,

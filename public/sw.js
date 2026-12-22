@@ -1,7 +1,7 @@
-const SHELL_CACHE = "deras-lapor-shell-v6";
-const PAGES_CACHE = "deras-lapor-pages-v6";
-const STATIC_CACHE = "deras-lapor-static-v6";
-const IMAGE_CACHE = "deras-lapor-images-v6";
+const SHELL_CACHE = "deras-lapor-shell-v7";
+const PAGES_CACHE = "deras-lapor-pages-v7";
+const STATIC_CACHE = "deras-lapor-static-v7";
+const IMAGE_CACHE = "deras-lapor-images-v7";
 const MAX_STATIC_ENTRIES = 80;
 const MAX_IMAGE_ENTRIES = 40;
 const OFFLINE_URL = "/lapor/offline";
@@ -68,19 +68,33 @@ self.addEventListener("activate", (event) => {
 
 async function networkFirstNavigation(request) {
   const pagesCache = await caches.open(PAGES_CACHE);
+  const url = new URL(request.url);
   try {
     const response = await fetch(request);
-    if (isCacheableResponse(response) && new URL(request.url).pathname === "/lapor") {
+    if (isCacheableResponse(response) && url.pathname === "/lapor") {
       await pagesCache.put("/lapor", response.clone());
     }
     return response;
   } catch {
-    return (await pagesCache.match(request)) || (await pagesCache.match("/lapor")) || (await caches.match(OFFLINE_URL)) || Response.error();
+    if (url.pathname === OFFLINE_URL) {
+      const shellCache = await caches.open(SHELL_CACHE);
+      return (await shellCache.match(OFFLINE_URL)) || Response.error();
+    }
+    return (
+      (await pagesCache.match(request)) ||
+      (await pagesCache.match("/lapor")) ||
+      (await (await caches.open(SHELL_CACHE)).match(OFFLINE_URL)) ||
+      Response.error()
+    );
   }
 }
 
 async function cacheFirstAsset(request, cacheName, maxEntries) {
-  const cached = await caches.match(request);
+  const shellCache = await caches.open(SHELL_CACHE);
+  const shellHit = await shellCache.match(request);
+  if (shellHit) return shellHit;
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request);
   if (cached) return cached;
   try {
     const response = await fetch(request);
@@ -94,7 +108,11 @@ async function cacheFirstAsset(request, cacheName, maxEntries) {
 }
 
 async function networkFirstAsset(request, cacheName, maxEntries) {
-  const cached = await caches.match(request);
+  const shellCache = await caches.open(SHELL_CACHE);
+  const shellHit = await shellCache.match(request);
+  if (shellHit) return shellHit;
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request);
   try {
     const response = await fetch(request);
     if (isCacheableResponse(response)) {
@@ -111,14 +129,6 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (request.referrer) {
-    try {
-      const refPath = new URL(request.referrer).pathname;
-      if (refPath === "/admin" || refPath.startsWith("/admin/")) return;
-    } catch {
-      // Ignore malformed referrer.
-    }
-  }
   // Never intercept API calls, admin surfaces, or heavy immutable 3D/geo assets.
   if (
     url.pathname.startsWith("/api/") ||

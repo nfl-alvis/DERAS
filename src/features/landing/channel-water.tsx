@@ -95,7 +95,7 @@ float derasVoronoiCaustic(vec2 p, float time) {
   float a = sin(p.x * 3.1 + sin(p.y * 2.3 - time * 1.15) * 1.2);
   float b = sin(p.y * 3.5 + cos(p.x * 2.1 + time * 0.92) * 1.1);
   float c = sin((p.x - p.y) * 2.6 - time * 1.3);
-  return pow(clamp((a * b + c * 0.35 + 1.0) * 0.45, 0.0, 1.0), 3.4);
+  return pow(max(clamp((a * b + c * 0.35 + 1.0) * 0.45, 0.0, 1.0), 0.0001), 3.4);
 }
 
 vec2 derasWaterSlope(vec2 p, float time, vec2 rainGrad) {
@@ -124,7 +124,8 @@ float derasWaterFoam(vec2 p, float time) {
   float edge = smoothstep(halfW - 0.56, halfW - 0.04, abs(p.x));
   float held = smoothstep(uWaterCatchZ - 0.88, uWaterCatchZ - 0.08, p.y)
     * (1.0 - smoothstep(uWaterCatchZ + 0.02, uWaterCatchZ + 0.24, p.y));
-  float wakeStreaks = smoothstep(0.76, 0.95, derasFbm(vec2(p.x * 4.2, advect * 0.9))) * 0.22 * smoothstep(-10.0, 4.0, p.y);
+  float wakeMask = smoothstep(-10.0, 4.0, p.y);
+  float wakeStreaks = wakeMask > 0.001 ? smoothstep(0.76, 0.95, derasFbm(vec2(p.x * 4.2, advect * 0.9))) * 0.22 * wakeMask : 0.0;
   float filaments = smoothstep(0.73, 0.95, 0.5 + 0.5 * sin(advect * 8.2 + broad * 6.0));
   return clamp(edge * broken * 0.78 + held * (broken * 0.46 + filaments * 0.34) + wakeStreaks * broken, 0.0, 0.84);
 }
@@ -132,20 +133,24 @@ float derasWaterFoam(vec2 p, float time) {
 
 /** Multi-layer stormwater shader; positive world Z is the downstream flow direction. */
 export function ChannelWater({ lighting }: { lighting: WibLightingPreset }) {
+  const meshRef = useRef<THREE.Mesh>(null);
   const timeUniform = useRef({ value: 0 });
+  const depthScaleUniform = useRef({ value: lighting.waterDepthScale });
+  const causticScaleUniform = useRef({ value: lighting.waterCausticScale });
+  const foamScaleUniform = useRef({ value: lighting.waterFoamScale });
   const { period, waterDepthScale, waterCausticScale, waterFoamScale, waterEnvIntensity } = lighting;
 
   const material = useMemo(() => {
     const result = new THREE.MeshPhysicalMaterial({
       name: "DERAS HD flowing stormwater",
-      color: period === "malam" ? "#02060a" : period === "sore" ? "#102227" : "#1b3f44",
-      metalness: period === "malam" ? 0.0 : 0.04,
-      roughness: period === "malam" ? 0.26 : 0.12,
-      clearcoat: period === "malam" ? 0.18 : 1.0,
-      clearcoatRoughness: period === "malam" ? 0.3 : 0.085,
+      color: "#1b3f44",
+      metalness: 0.04,
+      roughness: 0.12,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.085,
       ior: 1.333,
-      reflectivity: period === "malam" ? 0.16 : 0.92,
-      envMapIntensity: waterEnvIntensity,
+      reflectivity: 0.92,
+      envMapIntensity: 1.5,
       transparent: true,
       opacity: 1,
       depthWrite: false,
@@ -156,9 +161,9 @@ export function ChannelWater({ lighting }: { lighting: WibLightingPreset }) {
       shaderParameters.uniforms.uWaterCatchZ = { value: DRAINAGE.catchLineZ };
       shaderParameters.uniforms.uFrontZ = { value: DRAINAGE.frontZ };
       shaderParameters.uniforms.uBackZ = { value: DRAINAGE.backZ };
-      shaderParameters.uniforms.uDepthScale = { value: waterDepthScale };
-      shaderParameters.uniforms.uCausticScale = { value: waterCausticScale };
-      shaderParameters.uniforms.uFoamScale = { value: waterFoamScale };
+      shaderParameters.uniforms.uDepthScale = depthScaleUniform.current;
+      shaderParameters.uniforms.uCausticScale = causticScaleUniform.current;
+      shaderParameters.uniforms.uFoamScale = foamScaleUniform.current;
 
       shaderParameters.vertexShader = shaderParameters.vertexShader
         .replace("#include <common>", `#include <common>\n${WATER_VERTEX_PARS}`)
@@ -178,13 +183,15 @@ export function ChannelWater({ lighting }: { lighting: WibLightingPreset }) {
           diffuseColor.rgb = mix(deepCol, shallowCol, bankProximity * 0.72 + turbidity * 0.28);
 
           // Daylight caustics shimmering near both open portal mouths (suppressed at night)
-          float frontLight = smoothstep(uFrontZ - 6.5, uFrontZ + 1.5, wp.y);
-          float exitLight = smoothstep(uBackZ + 8.5, uBackZ - 2.0, wp.y);
-          float lightZone = clamp(frontLight * 0.72 + exitLight * 1.15 + 0.16, 0.0, 1.0);
-          float c1 = derasVoronoiCaustic(wp * 1.35 - vec2(0.0, uWaterTime * 0.52), uWaterTime);
-          float c2 = derasVoronoiCaustic(wp * 2.15 + vec2(0.35, -uWaterTime * 0.36), uWaterTime * 1.2 + 2.1);
-          float caustic = clamp(c1 * 0.65 + c2 * 0.5, 0.0, 1.0) * lightZone;
-          diffuseColor.rgb += vec3(0.24, 0.37, 0.38) * caustic * (1.0 - waterFoam) * 0.72 * uCausticScale;
+          if (uCausticScale > 0.05) {
+            float frontLight = smoothstep(uFrontZ - 6.5, uFrontZ + 1.5, wp.y);
+            float exitLight = smoothstep(uBackZ + 8.5, uBackZ - 2.0, wp.y);
+            float lightZone = clamp(frontLight * 0.72 + exitLight * 1.15 + 0.16, 0.0, 1.0);
+            float c1 = derasVoronoiCaustic(wp * 1.35 - vec2(0.0, uWaterTime * 0.52), uWaterTime);
+            float c2 = derasVoronoiCaustic(wp * 2.15 + vec2(0.35, -uWaterTime * 0.36), uWaterTime * 1.2 + 2.1);
+            float caustic = clamp(c1 * 0.65 + c2 * 0.5, 0.0, 1.0) * lightZone;
+            diffuseColor.rgb += vec3(0.24, 0.37, 0.38) * caustic * (1.0 - waterFoam) * 0.72 * uCausticScale;
+          }
 
           // Subtle raindrop impact highlights (computed once per pixel and reused in normal map)
           vec2 derasCachedRain = derasRainRipples(wp, uWaterTime);
@@ -215,8 +222,24 @@ export function ChannelWater({ lighting }: { lighting: WibLightingPreset }) {
           "#include <clearcoat_normal_fragment_begin>\n#ifdef USE_CLEARCOAT\nclearcoatNormal = normal;\n#endif",
         );
     };
-    result.customProgramCacheKey = () => `deras-channel-water-hd-v9-${period}`;
+    result.customProgramCacheKey = () => "deras-channel-water-hd-v10";
     return result;
+  }, []);
+
+  useEffect(() => {
+    const mat = meshRef.current?.material;
+    if (mat instanceof THREE.MeshPhysicalMaterial) {
+      mat.color.set(period === "malam" ? "#02060a" : period === "sore" ? "#102227" : "#1b3f44");
+      mat.metalness = period === "malam" ? 0.0 : 0.04;
+      mat.roughness = period === "malam" ? 0.26 : 0.12;
+      mat.clearcoat = period === "malam" ? 0.18 : 1.0;
+      mat.clearcoatRoughness = period === "malam" ? 0.3 : 0.085;
+      mat.reflectivity = period === "malam" ? 0.16 : 0.92;
+      mat.envMapIntensity = waterEnvIntensity;
+    }
+    depthScaleUniform.current.value = waterDepthScale;
+    causticScaleUniform.current.value = waterCausticScale;
+    foamScaleUniform.current.value = waterFoamScale;
   }, [period, waterCausticScale, waterDepthScale, waterEnvIntensity, waterFoamScale]);
 
   useEffect(() => () => material.dispose(), [material]);
@@ -231,6 +254,7 @@ export function ChannelWater({ lighting }: { lighting: WibLightingPreset }) {
     <group>
       {/* Core tunnel water spanning exact DRAINAGE bounds */}
       <mesh
+        ref={meshRef}
         name="channel-flowing-water"
         position={[0, DRAINAGE.waterY, centerZ]}
         rotation={[-Math.PI / 2, 0, 0]}

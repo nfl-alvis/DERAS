@@ -316,6 +316,7 @@ export default function RadarDashboard() {
 
       {activeSelectedReport && (
         <ReportDetail
+          key={activeSelectedReport.id}
           report={activeSelectedReport}
           zone={selectedReportZone}
           onClose={closeReport}

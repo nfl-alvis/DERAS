@@ -212,7 +212,6 @@ export function LaporApp() {
     } catch (error) {
       if (historyRequest.current !== requestId) return;
       setHistoryError(error instanceof Error ? error.message : "Status laporan belum dapat dimuat.");
-      setHistoryReports([]);
     } finally {
       if (historyRequest.current === requestId) setHistoryLoading(false);
     }
@@ -398,7 +397,7 @@ export function LaporApp() {
 
           <div className="lapor-hud-right">
             <Link className="lapor-hud-link" href="/">Beranda</Link>
-            <Link className="lapor-hud-link" href="/dashboard">
+            <Link className="lapor-hud-link" href="/dashboard" aria-label="Buka Radar">
               <Radar size={15} aria-hidden="true" />
               <span>Radar</span>
             </Link>
@@ -407,6 +406,7 @@ export function LaporApp() {
 
         {/* Full-bleed Spatial Map Canvas */}
         <main className="lapor-spatial-stage" id="konten-lapor">
+          <h1 className="sr-only">DERAS Lapor: Laporan Kondisi Drainase Warga Kota Malang</h1>
           <div className="lapor-map-viewport">
             <LocationMap
               coordinates={geolocation.coordinates}

@@ -54,13 +54,15 @@ export default function ReportDetail({ report, zone, onClose, onAuthRequired, on
   const isGemini = report.verification_mode === "gemini";
   const isReview = report.verification_status === "review_required";
 
+  const busyRef = useRef(false);
+  useEffect(() => { busyRef.current = busyAction !== null; }, [busyAction]);
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     closeRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !busyRef.current) onClose();
       if (event.key === "Tab") {
         const focusable = dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
         if (!focusable || focusable.length === 0) return;
@@ -209,7 +211,7 @@ export default function ReportDetail({ report, zone, onClose, onAuthRequired, on
   };
 
   return (
-    <div className={styles.modalBackdrop} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className={styles.modalBackdrop} onMouseDown={(event) => { if (event.target === event.currentTarget && !busyAction) onClose(); }}>
       <div ref={dialogRef} className={styles.reportDialog} role="dialog" aria-modal="true" aria-labelledby="report-dialog-title" aria-describedby="report-dialog-description">
         <header className={styles.dialogHeader}>
           <div><p className={styles.eyebrow}>{zone?.name ?? "Lokasi laporan warga"}</p><h2 id="report-dialog-title">{issueLabel(report.issue_type)}</h2></div>
