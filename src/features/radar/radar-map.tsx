@@ -27,24 +27,24 @@ interface RadarMapProps {
 
 type BasemapKey = "dark" | "street" | "satellite";
 
-const BASEMAPS: Record<BasemapKey, { label: string; url: string; attribution: string; maxZoom: number }> = {
+const BASEMAPS: Record<BasemapKey, { label: string; url: string; attribution: string; maxNativeZoom: number }> = {
   dark: {
     label: "Gelap",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
     attribution: 'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noreferrer">Esri</a>, &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>',
-    maxZoom: 16,
+    maxNativeZoom: 16,
   },
   street: {
     label: "Jalan",
     url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>',
-    maxZoom: 19,
+    maxNativeZoom: 19,
   },
   satellite: {
     label: "Satelit",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     attribution: 'Imagery &copy; <a href="https://www.esri.com/" target="_blank" rel="noreferrer">Esri</a>',
-    maxZoom: 18,
+    maxNativeZoom: 18,
   },
 };
 
@@ -173,7 +173,7 @@ export default function RadarMap({ zones, reports, selectedZoneId, highlightedAd
 
   return (
     <div className={styles.mapFrame}>
-      <MapContainer center={defaultCenter} zoom={defaultZoom} zoomControl={false} className={styles.map} scrollWheelZoom worldCopyJump aria-label="Peta interaktif risiko drainase dan laporan warga">
+      <MapContainer center={defaultCenter} zoom={defaultZoom} maxZoom={19} zoomControl={false} className={styles.map} scrollWheelZoom worldCopyJump aria-label="Peta interaktif risiko drainase dan laporan warga">
         <TileLayer
           key={basemap}
           eventHandlers={{
@@ -193,7 +193,8 @@ export default function RadarMap({ zones, reports, selectedZoneId, highlightedAd
           }}
           attribution={activeTile.attribution}
           url={activeTile.url}
-          maxZoom={activeTile.maxZoom}
+          maxNativeZoom={activeTile.maxNativeZoom}
+          maxZoom={19}
         />
         <ZoomControl position="bottomright" />
         <MapEffects zones={zones} selectedZoneId={selectedZoneId} />

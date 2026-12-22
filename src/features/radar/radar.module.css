@@ -710,16 +710,6 @@
 .fatalError > p:not(.eyebrow) { color: var(--radar-muted); line-height: 1.6; }
 .fatalError button { display: inline-flex; align-items: center; gap: 9px; min-height: 48px; margin-top: 22px; border: 1px solid var(--radar-blue); background: #1b3341; padding: 10px 18px; color: var(--radar-text-strong); font-weight: 600; }
 .fatalError small { display: block; margin-top: 16px; color: var(--radar-muted); font-size: 16px; }
-.skeletonShell { min-height: 100vh; background: var(--radar-bg); padding: 60px clamp(20px, 3vw, 48px); color: var(--radar-muted); font-size: 16px; }
-.skeletonHeader { display: flex; align-items: center; gap: 12px; color: var(--radar-blue); }
-.skeletonHeader span { font-family: var(--font-outfit), sans-serif; font-size: 24px; }
-.skeletonLine { width: min(520px, 80%); height: 30px; margin: 64px 0 32px; background: var(--radar-line-soft); animation: skeletonPulse 1.6s ease-in-out infinite; }
-.skeletonWorkbench { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; }
-.skeletonMap, .skeletonRail { height: 680px; border: 1px solid var(--radar-line); border-radius: 10px; background: var(--radar-surface); }
-.skeletonMap { display: flex; align-items: center; justify-content: center; gap: 12px; }
-.skeletonRail { animation: skeletonPulse 1.6s ease-in-out infinite; }
-@keyframes skeletonPulse { 50% { opacity: .45; } }
-
 @media (min-width: 1500px) {
   .primaryGrid { grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; }
 }
@@ -786,8 +776,6 @@
   .dialogLayout { grid-template-columns: 1fr; }
   .dialogMedia { border-right: 0; border-bottom: 1px solid var(--radar-line); }
   .dialogImage { max-height: 460px; }
-  .skeletonWorkbench { grid-template-columns: 1fr; }
-  .skeletonRail { display: none; }
 }
 
 @media (max-width: 520px) {
@@ -843,7 +831,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .dashboardShell *, .dashboardShell *::before, .dashboardShell *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; transition-delay: 0ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
-  .siagaCircle, .reportIcon :global(.report-dot--high), .skeletonLine, .skeletonRail { animation: none; }
+  .siagaCircle, .reportIcon :global(.report-dot--high) { animation: none; }
   .simulationToggle > svg:last-child { transition: none; }
   .modalBackdrop { animation: none; }
 }

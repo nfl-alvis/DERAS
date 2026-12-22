@@ -9,6 +9,7 @@ import type { Report, RiskStatus } from "@/types/deras";
 import AlertCenter from "./alert-center";
 import { OfficerAuthButton, OfficerLoginModal, useOfficerSession } from "./officer-auth";
 import { CurrentZoneRail } from "./operations-panels";
+import { RadarLoadingState } from "./radar-loading";
 import ReportDetail from "./report-detail";
 import ReportFeed from "./report-feed";
 import SimulationPanel from "./simulation-panel";
@@ -71,7 +72,7 @@ export default function RadarDashboard() {
   const safeCount = zones.filter((zone) => zone.status === "aman").length;
   const activeReports = reports.filter((report) => (report.status === "aktif" || report.status === "ditangani") && report.ai_verified && report.verification_status === "verified").length;
 
-  if (loading && !snapshot) return <DashboardSkeleton />;
+  if (loading && !snapshot) return <RadarLoadingState />;
 
   if (!snapshot) {
     return (
@@ -346,15 +347,5 @@ export default function RadarDashboard() {
         />
       )}
     </div>
-  );
-}
-
-function DashboardSkeleton() {
-  return (
-    <main className={styles.skeletonShell} aria-busy="true" aria-label="Memuat data radar">
-      <div className={styles.skeletonHeader}><Radar size={28} aria-hidden="true" /><span>DERAS Radar</span></div>
-      <div className={styles.skeletonLine} />
-      <section className={styles.skeletonWorkbench}><div className={styles.skeletonMap} role="status"><LoaderCircle size={28} className="animate-spin" aria-hidden="true" /><span>Mengambil snapshot risiko dan laporan...</span></div><div className={styles.skeletonRail} /></section>
-    </main>
   );
 }

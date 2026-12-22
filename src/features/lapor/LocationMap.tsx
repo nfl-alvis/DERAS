@@ -13,24 +13,24 @@ import "leaflet/dist/leaflet.css";
 
 type BasemapKey = "dark" | "street" | "satellite";
 
-const BASEMAPS: Record<BasemapKey, { label: string; url: string; attribution: string; maxZoom: number }> = {
+const BASEMAPS: Record<BasemapKey, { label: string; url: string; attribution: string; maxNativeZoom: number }> = {
   dark: {
     label: "Gelap",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
     attribution: 'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noreferrer">Esri</a>, &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>',
-    maxZoom: 16,
+    maxNativeZoom: 16,
   },
   street: {
     label: "Jalan",
     url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>',
-    maxZoom: 19,
+    maxNativeZoom: 19,
   },
   satellite: {
     label: "Satelit",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{x}/{y}",
     attribution: 'Imagery &copy; <a href="https://www.esri.com/" target="_blank" rel="noreferrer">Esri</a>',
-    maxZoom: 18,
+    maxNativeZoom: 18,
   },
 };
 
@@ -195,6 +195,7 @@ export default function LocationMap({
       <MapContainer
         center={center}
         zoom={isValidCoordinates(coordinates) ? 15 : 13}
+        maxZoom={19}
         zoomControl={false}
         scrollWheelZoom
         className="lapor-map-canvas"
@@ -220,7 +221,8 @@ export default function LocationMap({
           }}
           attribution={activeLayer.attribution}
           url={activeLayer.url}
-          maxZoom={activeLayer.maxZoom}
+          maxNativeZoom={activeLayer.maxNativeZoom}
+          maxZoom={19}
         />
 
         <MalangRegionLayer
